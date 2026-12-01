@@ -38,6 +38,18 @@ Conventions : dessus et dessous tête vers le haut de l'image, profil tête à d
 - Lancements en tâche de fond : MobileSAM sur ce PC (mémoire limitée à 3 Go) ou SAM complet sur le
   Mac Studio (adresse dans `.brickforge.local`, non versionné : `BRICKFORGE_REMOTE=utilisateur@hôte` ; clé SSH, dossier `~/brickforge`).
 
+## L'Atelier (outils MCP pour que Claude conçoive en LEGO)
+Cahier des charges : `docs/cahier-des-charges-atelier.md`. Le serveur MCP est déclaré dans `.mcp.json` : Claude Code le
+propose au lancement dans ce dossier (accepter « brickforge-atelier »). Claude pose des pièces en coordonnées de grille
+(tenons / plates) ou en accrochant une pièce sur un point libre (« p17.M3 »), et chaque modification est vérifiée par le
+moteur réel (rien ne vole, aucune collision). Les modèles sont dans `data/atelier/<nom>/` (versions, journal) et se
+suivent en direct dans l'app, onglet Bac à sable.
+```
+.venv/bin/python -m brickforge.atelier.server      # serveur MCP (stdio), lancé par Claude Code
+.venv/bin/python -m brickforge.atelier.selftest    # auto-test
+.venv/bin/python -m brickforge.atelier.catalog --build   # reconstruit l'index des pièces (LDraw + Rebrickable)
+```
+
 ## Modules
 | Module | Rôle |
 |---|---|

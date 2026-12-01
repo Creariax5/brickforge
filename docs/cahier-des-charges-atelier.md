@@ -250,6 +250,24 @@ Ce qui a demandé environ 200 lignes de Python et plusieurs reprises (frange qui
 | **V2, boucle et universel** | `job_*` (image → 3D sur le Mac Studio), paquet `omr` (`technique_search`), boucle automatique (Agent SDK : image → conception → contrôle → corrections) | une BrickHeadz neuve depuis une image sans intervention ; un premier objet de l'objectif 2 (un animal) |
 | **V3, sortir du labo** | `steps`, `price`, `render_hq` systématique, publication dans une note en une commande | un modèle monté pour de vrai à partir de la liste et des étapes |
 
+### État au 01/12/2026 : V0 livrée
+
+- Code : `brickforge/atelier/` (geom, catalog, colors, engine, model, view, tools, server, selftest), 28 outils MCP, serveur
+  déclaré dans `.mcp.json`. Auto-test : `python -m brickforge.atelier.selftest`.
+- **Critère de fin atteint** : la v1 du défi costume refaite en 13 appels d'outils, sans une ligne de Python.
+  `model_open("official:41611-1:1")`, une suppression (accessoire), six recolorations, deux remplacements (yeux unis,
+  chemise blanche). Résultat : 114 pièces (comme la v1 de la note 17), contrôle complet vert.
+- Écart avec le moteur : `buildcheck` voit une brique comme une coque ouverte en dessous, si bien qu'une pièce posée
+  **dans** une brique passait sans collision (trouvé par l'auto-test). L'Atelier comble la cavité au-delà de la
+  profondeur d'un tenon (`engine.closed_solid`), seulement pour les briques, plaques et tuiles : le creux d'une parabole,
+  d'une arche ou d'une pente courbe sert vraiment dans les sets. Calibration sur les 101 BrickHeadz officielles :
+  21 collisions signalées, contre 15 avec les règles actuelles du bac à sable, soit 6 fausses alertes sur de vraies LEGO
+  (surtout autour des briques 22885). En échange, une pièce posée dans une brique est vue (avant : aucune alerte).
+  Pièces qui volent : 343, exactement comme `buildcheck` (mêmes 16 573 liaisons) ; ce sont des limites connues du
+  moteur, pas de l'Atelier.
+- Pas encore fait en V0 : `mirror`, `cover`, `fill`, `copy_group` (lot V1), et la vérification à l'œil du suivi en direct
+  dans l'app.
+
 ## 10. Mesurer l'Atelier
 
 L'Atelier se mesure comme une méthode : une note du cahier de recherche, sur un échantillon fixe.

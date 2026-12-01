@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "brickforge-atelier": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "brickforge.atelier.server"]
+    }
+  }
+}

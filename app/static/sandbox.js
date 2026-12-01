@@ -576,7 +576,7 @@ function sbChanged() {
   SB.floating.clear();
   clearTimeout(SB.saveTimer);
   SB.saveTimer = setTimeout(async () => {
-    try { await api(`/api/sandbox/${SB.name}`, { method: "PUT", body: JSON.stringify(SB.doc) }); $("#sbSave").textContent = "Enregistré"; }
+    try { const r = await api(`/api/sandbox/${SB.name}`, { method: "PUT", body: JSON.stringify(SB.doc) }); SB.updated = r.updated; SB.saveTimer = null; $("#sbSave").textContent = "Enregistré"; }
     catch (e) { $("#sbSave").textContent = "Échec : " + e.message; }
   }, 500);
   sbStats();
@@ -625,18 +625,35 @@ function sbColors() {
 
 // ------------------------------------------------------------------ créations
 
-async function sbLoad(name) {
+async function sbLoad(name, keepView = false) {
   SB.name = name; localStorage.setItem("bf.sandbox", name);
   SB.doc = await api(`/api/sandbox/${name}`);
+  SB.updated = SB.doc.updated || "";
   SB.doc.parts = SB.doc.parts || [];
   SB.undo = []; SB.redo = []; SB.sel = null; SB.floating.clear();
   sbSnapsFor(SB.doc.parts.map((p) => p.part));
   for (const o of Object.values(SB.objs)) SB.three.root.remove(o);
   SB.objs = {};
   await sbSyncAll();
-  sbFrame();
+  if (!keepView) sbFrame();
   await sbList();
+  sbStats();
 }
+
+// Suivi en direct : quand l'Atelier (Claude, via MCP) ou un autre onglet modifie la création, on la recharge
+// sans toucher à la caméra. Pas pendant une modification locale non encore enregistrée.
+setInterval(async () => {
+  if (S.tab !== "sandbox" || !SB.name || SB.saveTimer || document.hidden) return;
+  try {
+    const list = await api("/api/sandbox");
+    const cur = list.find((c) => c.name === SB.name);
+    if (cur && cur.updated && cur.updated !== SB.updated) {
+      await sbLoad(SB.name, true);
+      const v = SB.doc.atelier ? ` (Atelier v${SB.doc.atelier.version})` : "";
+      $("#sbSave").textContent = `Mis à jour en direct${v}`;
+    }
+  } catch (e) { /* serveur momentanément indisponible */ }
+}, 1500);
 function sbFrame() {                 // cadrer la caméra sur la création (vue 3/4 avant)
   const ps = SB.doc.parts;
   if (!ps.length) { SB.three.camera.position.set(18, 16, 22); SB.three.controls.target.set(0, 1, 0); SB.three.controls.update(); return; }

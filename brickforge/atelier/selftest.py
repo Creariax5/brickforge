@@ -1,0 +1,82 @@
+"""Auto-test de l'Atelier : pose, accroche (dessus et SNOT), contrôle, collisions, versions, conflit avec l'app, rendu.
+Travaille sur un modèle jetable (« _selftest ») qu'il efface à la fin.
+
+    .venv/bin/python -m brickforge.atelier.selftest
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+
+from brickforge.atelier import tools as T
+from brickforge.atelier.model import BASE, SANDBOX, Conflict
+
+NAME = "selftest-atelier"
+
+
+def main():
+    prev = T.CURRENT.read_text() if T.CURRENT.exists() else None
+    try:
+        r = T.model_new(NAME, overwrite=True)
+        assert r["pièces"][0]["emprise"] == {"x": [-3, 3], "z": [-3, 3], "k": [0, 1]}, r
+
+        r = T.place("3001", "rouge", -2, -1, 1)
+        assert r["contrôle"]["volent"] == [] and len(r["accroches"]["p1"]) == 8, r
+        assert r["pièce"]["emprise"] == {"x": [-2, 2], "z": [-1, 1], "k": [1, 4]}, r
+
+        r = T.place("3005", "jaune", 0, 0, 1)                       # dans la brique rouge : collision
+        assert r["contrôle"]["nouveaux_problèmes"]["collisions"], r
+        T.model_undo()
+
+        r = T.place("3005", "jaune", 0, 0, 6)                       # en l'air : vole
+        assert r["contrôle"]["nouveaux_problèmes"]["volent"] == ["p4"], r
+        T.model_undo()
+
+        r = T.attach("4070", "blanc", "p2.M1")                      # brique à tenon de face, debout sur la rouge
+        assert r["pièce"]["haut"] == "haut" and r["contrôle"]["volent"] == [], r
+        hl = r["pièce"]["id"]
+        side = [f for f in T.free_snaps({"ids": hl}, direction="avant")["points"]]
+        assert side, "le tenon de face de la 4070 doit être libre"
+        r = T.attach("3070b", "bleu", side[0]["snap"])              # tuile sur le tenon de face (SNOT)
+        assert r["pièce"]["haut"] == "avant" and r["contrôle"]["collisions"] == [], r
+        try:
+            T.attach("3070b", "bleu", side[0]["snap"])
+            raise AssertionError("un point occupé doit être refusé")
+        except ValueError as e:
+            assert "occupé" in str(e)
+
+        try:
+            T.delete({"ids": "p2"})
+            raise AssertionError("enlever la brique rouge doit être refusé (des pièces voleraient)")
+        except ValueError as e:
+            assert "voler" in str(e)
+
+        r = T.check()
+        assert r["volent"] == [] and r["collisions"] == [], r
+
+        # conflit : le bac à sable est modifié « dans l'app »
+        f = SANDBOX / f"{NAME}.json"
+        d = json.loads(f.read_text())
+        d["parts"][1]["color"] = 14
+        d["updated"] = "modifié-par-le-test"
+        f.write_text(json.dumps(d))
+        try:
+            T.recolor({"ids": "p2"}, "vert")
+            raise AssertionError("l'écriture doit être refusée après une modification dans l'app")
+        except Conflict:
+            pass
+        assert T.model_summary()["couleurs"].get("14 jaune") == 1
+
+        r = T.render(["face", "3/4"], labels=True)
+        assert r["pièces_visibles"]["face"] >= 3, r
+        print("auto-test de l'Atelier : tout est bon")
+    finally:
+        shutil.rmtree(BASE / NAME, ignore_errors=True)
+        (SANDBOX / f"{NAME}.json").unlink(missing_ok=True)
+        if prev:
+            T.CURRENT.write_text(prev)
+
+
+if __name__ == "__main__":
+    main()

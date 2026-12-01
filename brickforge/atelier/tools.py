@@ -1,0 +1,679 @@
+"""API de haut niveau de l'Atelier : une fonction par outil. Le serveur MCP (server.py) n'est qu'une couche fine
+au-dessus ; les scripts de recherche appellent les mêmes fonctions.
+
+Chaque fonction renvoie un dict JSON (et parfois le chemin d'une image). Toute modification du modèle renvoie le
+contrôle (rien ne vole ? collisions ?) et ce qui est nouveau depuis la version d'avant.
+
+Sélection de pièces (paramètre `select`, un dict ; les critères se cumulent) :
+  {"ids": "p3,p7,p10-p14"} ou {"ids": ["p3", "p7"]}, {"group": "cheveux"}, {"part": "3070b"}, {"color": "bleu marine"},
+  {"box": {"x": [0, 2], "z": [-1, 1], "k": [30, 40]}}   (pièces dont le centre est dans la boîte, en tenons / plates)
+  {"all": true}
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from brickforge.atelier import catalog, colors, engine, geom
+from brickforge.atelier.model import BASE, SANDBOX, Conflict, Model, check_name, diff
+from brickforge.atelier.view import montage, render as _render
+
+ROOT = geom.ROOT
+CURRENT = BASE / "current.txt"
+
+
+# ==================================================================== modèle courant
+
+def _current(model: str | None = None) -> Model:
+    name = model or (CURRENT.read_text().strip() if CURRENT.exists() else "")
+    if not name:
+        raise ValueError("aucun modèle ouvert : model_new ou model_open d'abord")
+    if not Model.exists(name):
+        raise ValueError(f"modèle inconnu : {name} (model_list pour la liste)")
+    return Model(name)
+
+
+def _set_current(name: str):
+    BASE.mkdir(parents=True, exist_ok=True)
+    CURRENT.write_text(name)
+
+
+def _piece_line(p) -> dict:
+    R, t = geom.Rt(p["m"])
+    lo, hi = geom.world_body_box(p["part"], R, t)
+    out = {"id": p["id"], "part": p["part"], "nom": geom.part_title(p["part"]), "couleur": colors.label(p["color"]),
+           "emprise": geom.grid_box(lo, hi), **geom.orient_names(R)}
+    for k in ("group", "note"):
+        if p.get(k):
+            out[k] = p[k]
+    return out
+
+
+def _ids_expr(expr) -> set:
+    if isinstance(expr, (list, tuple)):
+        items = [str(i) for i in expr]
+    else:
+        items = [s.strip() for s in str(expr).split(",") if s.strip()]
+    out = set()
+    for it in items:
+        m = re.fullmatch(r"p?(\d+)\s*-\s*p?(\d+)", it)
+        if m:
+            out |= {f"p{i}" for i in range(int(m.group(1)), int(m.group(2)) + 1)}
+        else:
+            out.add(it if it.startswith("p") or not it.isdigit() else f"p{it}")
+    return out
+
+
+def select_ids(parts, select) -> list[str]:
+    if not select:
+        raise ValueError("sélection vide : précise ids, group, part, color, box ou all")
+    if isinstance(select, str):
+        select = json.loads(select) if select.strip().startswith("{") else {"ids": select}
+    keep = list(parts)
+    if select.get("ids") is not None:
+        want = _ids_expr(select["ids"])
+        missing = want - {p["id"] for p in parts}
+        if missing and not any(re.fullmatch(r"p?\d+\s*-\s*p?\d+", s) for s in str(select["ids"]).split(",")):
+            raise ValueError(f"pièces inconnues : {', '.join(sorted(missing))}")
+        keep = [p for p in keep if p["id"] in want]
+    if select.get("group"):
+        keep = [p for p in keep if p.get("group") == select["group"]]
+    if select.get("part"):
+        keep = [p for p in keep if p["part"] == str(select["part"])]
+    if select.get("color") is not None:
+        c = colors.resolve(select["color"])
+        keep = [p for p in keep if p["color"] == c]
+    if select.get("box"):
+        b = select["box"]
+        res = []
+        for p in keep:
+            R, t = geom.Rt(p["m"])
+            lo, hi = geom.world_body_box(p["part"], R, t)
+            c = (lo + hi) / 2
+            g = {"x": c[0] / 20, "z": c[2] / 20, "k": -c[1] / 8}
+            if all(b[a][0] <= g[a] <= b[a][1] for a in ("x", "z", "k") if a in b):
+                res.append(p)
+        keep = res
+    return [p["id"] for p in keep]
+
+
+def _scene_result(m: Model, res: dict, extra: dict | None = None) -> dict:
+    out = dict(extra or {})
+    out["contrôle"] = {k: res[k] for k in ("version", "pièces", "volent", "collisions", "nouveaux_problèmes", "durée_s")}
+    if res.get("no_snap"):
+        out["contrôle"]["sans_point_d_accroche"] = res["no_snap"]
+    ok = not res["volent"] and not res["collisions"]
+    out["résumé"] = (f"v{res['version']} · {res['pièces']} pièces · " +
+                     ("contrôle vert : rien ne vole, aucune collision" if ok else
+                      f"{len(res['volent'])} pièce(s) volent, {len(res['collisions'])} collision(s)"))
+    return out
+
+
+def _links_desc(sc: engine.Scene, cand: dict, exclude_idx=()):
+    box = engine._bbox_world(cand)
+    near = [i for i in sc.near(box) if i not in exclude_idx]
+    ls = sc.links_with(cand, near)
+    out = {}
+    for i, mine, theirs in ls:
+        out.setdefault(sc.parts[i]["id"], []).append(f"{mine}→{theirs}")
+    ground = bool(abs(box[1][1]) < 1.0)
+    return out, ground
+
+
+# ==================================================================== modèles
+
+def model_list() -> dict:
+    cur = CURRENT.read_text().strip() if CURRENT.exists() else None
+    return {"modèles": Model.list(), "courant": cur}
+
+
+def _base_parts(base_part, base_color, w=None, d=None):
+    if not base_part:
+        return []
+    part = str(base_part)
+    R = geom.orient()
+    lo, hi = geom.body_box(part)
+    sx, sz = (hi[0] - lo[0]) / 20, (hi[2] - lo[2]) / 20
+    t = geom.pose_at(part, -sx / 2, -sz / 2, 0, R)
+    return [{"id": "p1", "part": part, "color": colors.resolve(base_color), "m": geom.m_of(R, t), "group": "socle"}]
+
+
+def model_new(name: str, base_part: str | None = "3958", base_color="noir", overwrite: bool = False) -> dict:
+    """Nouveau modèle. Par défaut un socle 6 × 6 (3958) noir centré en x = z = 0, posé sur la table (k = 0 à 1)."""
+    parts = _base_parts(base_part, base_color)
+    m = Model.create(name, parts, "model_new", {"base_part": base_part, "base_color": base_color}, overwrite=overwrite)
+    _set_current(name)
+    return {"modèle": name, "version": m.version, "pièces": [_piece_line(p) for p in m.parts],
+            "app": f"Brick Forge Lab → Bac à sable → « {name} » (mis à jour en direct)"}
+
+
+def _ground(parts):
+    ys = [engine._bbox_world(p)[1][1] for p in parts if engine._bbox_world(p) is not None]
+    dy = -max(ys) if ys else 0.0
+    return [{**p, "m": [p["m"][0], p["m"][1] + dy, p["m"][2]] + list(p["m"][3:])} for p in parts]
+
+
+def official_search(query: str = "", limit: int = 20) -> dict:
+    """BrickHeadz officielles (101 figurines) dont le nom du set contient la requête."""
+    figs = json.loads((ROOT / "data" / "brickheadz" / "figures.json").read_text())
+    q = geom.norm(query)
+    out = [{"id": f"{f['num']}:{f['fig']}", "set": f["set"], "figurine": f"{f['fig'] + 1}/{f.get('nfigs', 1)}",
+            "pièces": len(f["placed"]), "année": f.get("year")}
+           for f in figs if not q or q in geom.norm(f["set"]) or q in f["num"]]
+    return {"officielles": out[:limit], "total": len(out),
+            "note": "id = « set:n° de figurine » (0 = première). model_open('official:<id>') l'importe."}
+
+
+def model_open(source: str, name: str | None = None, overwrite: bool = False) -> dict:
+    """Ouvre ou importe un modèle.
+    source : « atelier:<nom> » (ou juste le nom), « official:<set>:<fig> », « sandbox:<nom> », « ldr:<chemin .ldr/.mpd> »."""
+    kind, _, ref = source.partition(":")
+    if not ref:
+        kind, ref = "atelier", source
+    if kind == "atelier":
+        m = Model(check_name(ref))
+        ext = m.sync_external()
+        _set_current(m.name)
+        out = model_summary(m.name)
+        if ext:
+            out["modifié_dans_l_app"] = ext
+        return out
+    if kind == "official":
+        figs = json.loads((ROOT / "data" / "brickheadz" / "figures.json").read_text())
+        f = next((x for x in figs if f"{x['num']}:{x['fig']}" == ref), None)
+        if f is None:
+            raise ValueError(f"officielle inconnue : {ref} (official_search pour chercher)")
+        parts = [{"part": p["part"], "color": int(p.get("color", 71)), "m": [float(v) for v in p["m"]]} for p in f["placed"]]
+        name = name or re.sub(r"[^a-z0-9]+", "-", geom.norm(f"{f['set']}-{f['fig'] + 1}"))[:50].strip("-")
+    elif kind == "sandbox":
+        doc = json.loads((SANDBOX / f"{ref}.json").read_text())
+        parts = [{"part": p["part"], "color": int(p.get("color", 71)), "m": [float(v) for v in p["m"]]} for p in doc["parts"]]
+        name = name or f"{ref}-atelier"
+    elif kind == "ldr":
+        from app.sandbox_api import parse_ldr
+        path = Path(ref)
+        parts = parse_ldr(path.read_text(errors="ignore"))
+        name = name or re.sub(r"[^a-z0-9]+", "-", path.stem.lower())[:50]
+    else:
+        raise ValueError("source inconnue : atelier:, official:, sandbox:, ldr:")
+    if not parts:
+        raise ValueError("aucune pièce dans la source")
+    parts = _ground(parts)
+    for i, p in enumerate(parts):
+        p["id"] = f"p{i + 1}"
+    Model.create(name, parts, "model_open", {"source": source}, overwrite=overwrite)
+    _set_current(name)
+    return model_summary(name)
+
+
+def model_summary(model: str | None = None, detail: bool = False) -> dict:
+    m = _current(model)
+    ps = m.parts
+    out = {"modèle": m.name, "version": m.version, "pièces": len(ps), "références": len({(p["part"], p["color"]) for p in ps})}
+    if ps:
+        boxes = [geom.world_body_box(p["part"], *geom.Rt(p["m"])) for p in ps]
+        lo = np.min([b[0] for b in boxes], 0)
+        hi = np.max([b[1] for b in boxes], 0)
+        out["emprise"] = geom.grid_box(lo, hi)
+    out["groupes"] = dict(Counter(p.get("group", "—") for p in ps))
+    out["couleurs"] = {colors.label(c): n for c, n in Counter(p["color"] for p in ps).most_common()}
+    pr = m.state["problems"]
+    out["contrôle"] = {"volent": pr["floating"], "collisions": pr["collisions"]}
+    if m.state["marks"]:
+        out["repères"] = m.state["marks"]
+    if detail:
+        out["liste"] = [_piece_line(p) for p in ps]
+    return out
+
+
+def model_parts(select=None, model: str | None = None, limit: int = 80) -> dict:
+    m = _current(model)
+    ids = set(select_ids(m.parts, select)) if select else {p["id"] for p in m.parts}
+    rows = [_piece_line(p) for p in m.parts if p["id"] in ids]
+    return {"pièces": rows[:limit], "total": len(rows)}
+
+
+def model_history(model: str | None = None, limit: int = 20) -> dict:
+    m = _current(model)
+    f = m.dir / "journal.jsonl"
+    lines = [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+    return {"version": m.version, "repères": m.state["marks"],
+            "journal": [{"v": x["version"], "action": x["action"], "params": x["params"]} for x in lines[-limit:]]}
+
+
+def model_goto(version: int, model: str | None = None) -> dict:
+    """Revient à une version (crée une nouvelle version identique : rien n'est perdu)."""
+    m = _current(model)
+    m.guard()
+    rec = m.load_version(int(version))
+    res = m.commit("model_goto", {"version": int(version)}, rec["parts"], touched=None)
+    return _scene_result(m, res, {"retour_à": f"v{version}", "changements": diff(m.load_version(res["version"] - 1)["parts"],
+                                                                                   rec["parts"])})
+
+
+def model_undo(steps: int = 1, model: str | None = None) -> dict:
+    m = _current(model)
+    return model_goto(max(0, m.version - int(steps)), m.name)
+
+
+def model_mark(label: str, model: str | None = None) -> dict:
+    m = _current(model)
+    m.state["marks"][f"v{m.version}"] = label
+    m.save_state()
+    return {"repère": f"v{m.version}", "label": label}
+
+
+def model_diff(a: int, b: int | None = None, model: str | None = None) -> dict:
+    m = _current(model)
+    pa = m.load_version(int(a))["parts"]
+    pb = m.parts if b is None else m.load_version(int(b))["parts"]
+    return {"de": f"v{a}", "à": f"v{b if b is not None else m.version}", "changements": diff(pa, pb)}
+
+
+def model_export(fmt: str = "ldr", model: str | None = None) -> dict:
+    m = _current(model)
+    out = m.dir / "export"
+    out.mkdir(exist_ok=True)
+    if fmt == "json":
+        f = out / f"{m.name}-v{m.version}.json"
+        f.write_text(json.dumps({"placed": m.parts}, ensure_ascii=False))
+    else:
+        from brickforge.assemble import to_ldr
+        f = out / f"{m.name}-v{m.version}.ldr"
+        f.write_text(to_ldr({"parts": m.parts}, m.name))
+    return {"fichier": str(f.relative_to(ROOT)), "pièces": len(m.parts)}
+
+
+def bom(model: str | None = None) -> dict:
+    m = _current(model)
+    c = Counter((p["part"], p["color"]) for p in m.parts)
+    rows = [{"part": p, "nom": geom.part_title(p), "couleur": colors.label(col), "nb": n}
+            for (p, col), n in sorted(c.items(), key=lambda t: (-t[1], t[0]))]
+    return {"pièces": len(m.parts), "références": len({p for p, _ in c}), "lignes": rows}
+
+
+# ==================================================================== catalogue
+
+def _bh_parts() -> set:
+    f = ROOT / "data" / "brickheadz" / "figures.json"
+    if not f.exists():
+        return set()
+    if not hasattr(_bh_parts, "cache"):
+        _bh_parts.cache = {p["part"] for x in json.loads(f.read_text()) for p in x["placed"]}
+    return _bh_parts.cache
+
+
+def part_search(query: str = "", w: int | None = None, d: int | None = None, rare: bool = False,
+                brickheadz: bool = False, limit: int = 15) -> dict:
+    res = catalog.search(query, w, d, rare=rare, prefer=_bh_parts() if brickheadz else None, limit=limit)
+    bh = _bh_parts()
+    for r in res:
+        if r["part"] in bh:
+            r["brickheadz"] = True
+    return {"résultats": res, "note": "« sets » = nombre de sets officiels où la pièce apparaît (Rebrickable)."}
+
+
+def part_info(part: str, image: bool = True) -> dict:
+    part = str(part)
+    if not geom.ldraw_exists(part):
+        raise ValueError(f"pièce LDraw inconnue : {part} (part_search pour chercher)")
+    lo, hi = geom.body_box(part)
+    ci = catalog.info(part) or {}
+    snaps = []
+    for s in engine.named_snaps(part):
+        snaps.append({"nom": s["name"], "type": s["kind"], "dir": geom.dir_name(engine.opening(s)),
+                      "at": geom.to_grid(s["pos"] - np.array([lo[0], hi[1], lo[2]]))})
+    out = {"part": part, "nom": geom.part_title(part), "sets": ci.get("sets", 0),
+           "taille": {"x": geom.r2((hi[0] - lo[0]) / 20), "z": geom.r2((hi[2] - lo[2]) / 20), "k": geom.r2((hi[1] - lo[1]) / 8)},
+           "couleurs_existantes": [colors.label(c) for c in ci.get("colors", [])[:20]],
+           "points": snaps,
+           "repère": "taille et positions des points dans l'orientation de base (haut = haut, avant = avant), "
+                     "mesurées depuis le coin bas (x min, z min, dessous) du corps de la pièce. "
+                     "Pour une pente : l'avant est le côté bas."}
+    if image:
+        p = {"id": "p0", "part": part, "color": 71, "m": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]}
+        ims = [_render([p], v, size=300, ruler=False, title=v)[0] for v in ("3/4", "3/4_dos", "face", "dessous")]
+        out["image"] = _save_img(montage(ims, 4), BASE / "_parts" / f"{part}.png")
+    return out
+
+
+def color_find(query: str, part: str | None = None) -> dict:
+    """Couleur LDraw à partir d'un nom (français / anglais) ou d'un « #RRGGBB » ; avec `part`, seulement les couleurs
+    qui existent pour cette pièce."""
+    among = None
+    if part:
+        among = [c for c in (catalog.info(str(part)) or {}).get("colors", []) if c in colors.LD]
+    if str(query).startswith("#") and among:
+        c = colors.nearest_hex(query, among)
+    else:
+        c = colors.resolve(query)
+        if among and c not in among:
+            alt = colors.nearest_hex(colors.LD[c]["hex"], among)
+            return {"couleur": colors.label(c), "existe_pour_la_pièce": False, "plus_proche_qui_existe": colors.label(alt)}
+    return {"couleur": colors.label(c), "hex": "#" + colors.LD[c]["hex"],
+            **({"existe_pour_la_pièce": c in among} if among else {})}
+
+
+def _color_ok(part, code) -> str | None:
+    ci = catalog.info(str(part))
+    if ci and ci["colors"] and code not in ci["colors"]:
+        alt = colors.nearest_hex(colors.LD[code]["hex"], [c for c in ci["colors"] if c in colors.LD])
+        return (f"attention : {part} n'existe pas en {colors.label(code)} dans les sets officiels ; "
+                f"la plus proche qui existe : {colors.label(alt)}")
+    return None
+
+
+# ==================================================================== poser
+
+def _new_piece(m: Model, part, color, R, t, group=None, note=None) -> dict:
+    p = {"id": m.new_id(), "part": str(part), "color": colors.resolve(color), "m": geom.m_of(R, t)}
+    if group:
+        p["group"] = group
+    if note:
+        p["note"] = note
+    return p
+
+
+def _finish_add(m: Model, p: dict, action: str, params: dict, dry_run: bool, extra=None) -> dict:
+    sc = m.scene()
+    links, ground = _links_desc(sc, p)
+    info = {"pièce": _piece_line(p), "accroches": links, "au_sol": ground}
+    warn = _color_ok(p["part"], p["color"])
+    if warn:
+        info["couleur"] = warn
+    if extra:
+        info.update(extra)
+    if dry_run:
+        tmp = engine.Scene(m.parts + [p])
+        r = tmp.check(touched=[p["id"]])
+        info["essai"] = {"volerait": p["id"] in r["floating"], "collisions": [c for c in r["collisions"] if p["id"] in c[:2]]}
+        info["résumé"] = "essai seulement (rien n'est enregistré)"
+        m.state["next_id"] -= 1
+        return info
+    res = m.commit(action, params, m.parts + [p], touched=[p["id"]])
+    return _scene_result(m, res, info)
+
+
+def place(part: str, color, x: float, z: float, k: float, haut: str = "haut", avant: str = "avant",
+          group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> dict:
+    """Pose une pièce sur la grille : coin (x min, z min) de son corps en (x, z), dessous à la hauteur k."""
+    m = _current(model)
+    m.guard()
+    R = geom.orient(haut, avant)
+    t = geom.pose_at(str(part), float(x), float(z), float(k), R)
+    p = _new_piece(m, part, color, R, t, group, note)
+    params = {"part": str(part), "color": p["color"], "x": x, "z": z, "k": k, "haut": haut, "avant": avant,
+              "group": group, "note": note}
+    return _finish_add(m, p, "place", params, dry_run)
+
+
+def _option_desc(c, part):
+    lo, hi = geom.world_body_box(part, c["R"], np.array(c["m"][:3]))
+    d = {"emprise": geom.grid_box(lo, hi), **geom.orient_names(c["R"]), "mon_point": c["my_snap"],
+         "accroches": len(c["links"]), "pièces_reliées": sorted({l[0] for l in c["links"]}), "ok": c["ok"]}
+    if c["collisions"]:
+        d["collisions"] = c["collisions"]
+    return d
+
+
+def attach_options(part: str, to: str, color=71, my_snap: str | None = None, limit: int = 10,
+                   model: str | None = None) -> dict:
+    """Toutes les façons valides d'accrocher `part` sur le point `to` (« p17.M3 »), numérotées pour attach(option=n)."""
+    m = _current(model)
+    sc = m.scene()
+    cands = engine.attach_candidates(sc, str(part), colors.resolve(color), to, my_snap, want=limit)
+    opts = []
+    for i, c in enumerate(cands[:limit]):
+        d = _option_desc(c, str(part))
+        d["pièces_reliées"] = [sc.parts[j]["id"] for j in d["pièces_reliées"]]
+        opts.append({"option": i, **d})
+    return {"options": opts, "total_essayées": len(cands)}
+
+
+def attach(part: str, color, to: str, my_snap: str | None = None, option: int | None = None, spin: float | None = None,
+           group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> dict:
+    """Accroche `part` par un de ses points (my_snap, ex. « F1 » ; sinon le meilleur) sur le point libre `to` d'une pièce
+    posée (ex. « p17.M3 »). L'Atelier calcule la position et l'orientation. Sans `option`, prend la meilleure : reliée au
+    plus de pièces, sans collision, debout de préférence."""
+    m = _current(model)
+    m.guard()
+    sc = m.scene()
+    code = colors.resolve(color)
+    cands = engine.attach_candidates(sc, str(part), code, to, my_snap, spin=spin, want=12)
+    if not cands:
+        raise ValueError(f"aucune façon d'accrocher {part} sur {to} (genres ou types de points incompatibles)")
+    occ = _occupant(sc, to)
+    if occ:
+        raise ValueError(f"le point {to} est déjà occupé par {occ} (free_snaps pour les points libres)")
+    if option is not None:
+        if not 0 <= int(option) < len(cands):
+            raise ValueError(f"option {option} inconnue : 0 à {len(cands) - 1} (attach_options pour la liste)")
+        c = cands[int(option)]
+    else:
+        c = cands[0]
+    if not c["ok"] and option is None:
+        bad = [_option_desc(x, str(part)) for x in cands[:3]]
+        for x in bad:
+            x["pièces_reliées"] = [sc.parts[j]["id"] for j in x["pièces_reliées"]]
+        raise ValueError(f"aucune option sans collision pour {part} sur {to} ; meilleures essayées : "
+                         f"{json.dumps(bad, ensure_ascii=False)}")
+    R = c["R"]
+    p = _new_piece(m, part, code, R, np.array(c["m"][:3]), group, note)
+    p["m"] = c["m"]
+    n_ok = sum(x["ok"] for x in cands)
+    params = {"part": str(part), "color": code, "to": to, "my_snap": c["my_snap"], "option": option, "spin": spin,
+              "group": group, "note": note}
+    extra = {"options_valides": n_ok, "choisie": cands.index(c)}
+    if n_ok > 1 and option is None:
+        extra["autres"] = "d'autres poses valides existent : attach_options pour les voir, attach(option=n) pour en choisir une"
+    return _finish_add(m, p, "attach", params, dry_run, extra)
+
+
+def _occupant(sc: engine.Scene, to: str) -> str | None:
+    """Pièce déjà accrochée sur le point `to`, s'il y en a une."""
+    pid, _, sname = to.partition(".")
+    i = sc.index[pid]
+    tp = sc.parts[i]
+    j = next(n for n, s in enumerate(engine.named_snaps(tp["part"])) if s["name"].lower() == sname.lower())
+    _, pos, ax, raw = sc.wsnaps(tp)[j]
+    for k in sc.near((pos - 1, pos + 1), margin=24, exclude={i}):
+        for _, p2, a2, r2 in sc.wsnaps(sc.parts[k]):
+            if np.abs(p2 - pos).max() < 30 and engine._match(pos, ax, raw, p2, a2, r2):
+                return sc.parts[k]["id"]
+    return None
+
+
+def free_snaps(select=None, kind: str | None = None, direction: str | None = None, accessible: bool = True,
+               outside: bool | None = None, limit: int = 60, model: str | None = None) -> dict:
+    """Points d'accroche libres (personne n'y est accroché), sur les pièces sélectionnées (toutes par défaut).
+    kind : tenon, creux, clip, barre ; direction : haut, bas, avant, arrière, gauche, droite ; accessible : seulement
+    ceux devant lesquels il n'y a pas de matière."""
+    m = _current(model)
+    sc = m.scene()
+    ids = set(select_ids(m.parts, select)) if select else {p["id"] for p in m.parts}
+    _, used = sc.connections()
+    idxs = [sc.index[i] for i in ids]
+    fs = sc.free_snaps(idxs, used, accessible=accessible)
+    if kind:
+        fs = [f for f in fs if f["kind"] == kind]
+    if direction:
+        dn = geom.dir_name(geom.dir_vec(direction))
+        fs = [f for f in fs if f["dir"] == dn]
+    if outside is not None:
+        fs = [f for f in fs if f["dehors"] == bool(outside)]
+    fs.sort(key=lambda f: (-f["at"]["k"], f["at"]["z"], f["at"]["x"]))
+    return {"points": fs[:limit], "total": len(fs)}
+
+
+# ==================================================================== modifier
+
+def _apply(m: Model, ids: list[str], fn, action: str, params: dict, dry_run=False, removed=()):
+    new = []
+    for p in m.parts:
+        if p["id"] in ids:
+            q = fn(dict(p))
+            if q is not None:
+                new.append(q)
+        else:
+            new.append(p)
+    if dry_run:
+        r = engine.Scene(new).check(touched=[i for i in ids if i not in removed])
+        return {"essai": {"volent": r["floating"], "collisions": r["collisions"]}, "résumé": "essai seulement"}
+    res = m.commit(action, params, new, touched=[i for i in ids if i not in removed], removed=removed)
+    return _scene_result(m, res, {"pièces_touchées": len(ids)})
+
+
+def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = False, model: str | None = None) -> dict:
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+    d = np.array([dx * 20, -dk * 8, dz * 20])
+
+    def fn(p):
+        p["m"] = geom.m_of(geom.Rt(p["m"])[0], np.array(p["m"][:3]) + d)
+        return p
+    return _apply(m, ids, fn, "move", {"select": select, "dx": dx, "dz": dz, "dk": dk}, dry_run)
+
+
+def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = None, dry_run: bool = False,
+           model: str | None = None) -> dict:
+    """Tourne les pièces autour d'un axe (haut = vertical ; droite = axe x ; avant = axe z), d'un angle en degrés
+    (anti-horaire vu depuis le bout de l'axe : axe haut, 90° envoie la droite vers l'arrière), autour de `pivot` {x, z, k} (centre de la sélection par défaut)."""
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+    sel = [p for p in m.parts if p["id"] in ids]
+    if pivot:
+        P = np.array([pivot.get("x", 0) * 20, -pivot.get("k", 0) * 8, pivot.get("z", 0) * 20])
+    else:
+        bx = [geom.world_body_box(p["part"], *geom.Rt(p["m"])) for p in sel]
+        P = (np.min([b[0] for b in bx], 0) + np.max([b[1] for b in bx], 0)) / 2
+    Q = geom.rot_axis(geom.dir_vec(axis), deg)           # LDraw est direct : anti-horaire vu depuis le bout de l'axe
+
+    def fn(p):
+        R, t = geom.Rt(p["m"])
+        p["m"] = geom.m_of(Q @ R, Q @ (t - P) + P)
+        return p
+    return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "axis": axis, "pivot": pivot}, dry_run)
+
+
+def delete(select, force: bool = False, model: str | None = None) -> dict:
+    """Enlève des pièces. Refuse (sauf force) si cela fait voler d'autres pièces, et dit lesquelles."""
+    m = _current(model)
+    m.guard()
+    ids = set(select_ids(m.parts, select))
+    rest = [p for p in m.parts if p["id"] not in ids]
+    sc = engine.Scene(rest)
+    edges, _ = sc.connections()
+    fl = set(sc.grounded_roots(edges))
+    before = set(m.state["problems"]["floating"])
+    newly = [rest[i]["id"] for i in fl if rest[i]["id"] not in before]
+    if newly and not force:
+        raise ValueError(f"enlever ces pièces ferait voler : {', '.join(newly)} (force=true pour enlever quand même)")
+    return _apply(m, list(ids), lambda p: None, "delete", {"select": select, "force": force}, removed=ids)
+
+
+def recolor(select, color, model: str | None = None) -> dict:
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+    code = colors.resolve(color)
+
+    def fn(p):
+        p["color"] = code
+        return p
+    out = _apply(m, ids, fn, "recolor", {"select": select, "color": code})
+    warns = sorted({w for p in m.parts if p["id"] in ids for w in [_color_ok(p["part"], code)] if w})
+    if warns:
+        out["couleur"] = warns[:5]
+    return out
+
+
+def replace(select, part: str, model: str | None = None) -> dict:
+    """Remplace la pièce (même position, même orientation, même couleur) : ex. tuile 1 × 1 → tuile ronde 1 × 1."""
+    m = _current(model)
+    m.guard()
+    if not geom.ldraw_exists(str(part)):
+        raise ValueError(f"pièce LDraw inconnue : {part}")
+    ids = select_ids(m.parts, select)
+
+    def fn(p):
+        p["part"] = str(part)
+        return p
+    return _apply(m, ids, fn, "replace", {"select": select, "part": str(part)})
+
+
+def set_group(select, group: str | None = None, note: str | None = None, model: str | None = None) -> dict:
+    """Range des pièces dans un groupe nommé (tête, cheveux, corps…) et/ou leur met une note."""
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+
+    def fn(p):
+        if group is not None:
+            p["group"] = group
+        if note is not None:
+            p["note"] = note
+        return p
+    new = [fn(dict(p)) if p["id"] in ids else p for p in m.parts]
+    m.state["parts"] = new
+    m.save_state()
+    return {"pièces": len(ids), "group": group, "note": note}
+
+
+# ==================================================================== contrôle et vues
+
+def check(model: str | None = None) -> dict:
+    """Contrôle complet par le moteur réel : rien ne vole ? aucune collision ? (obligatoire avant de présenter un modèle)."""
+    m = _current(model)
+    sc = m.scene()
+    r = sc.check()
+    m.state["problems"] = {"floating": r["floating"], "collisions": r["collisions"]}
+    m.save_state()
+    ok = not r["floating"] and not r["collisions"]
+    return {"version": m.version, "pièces": len(m.parts), "liaisons": r["links"], "volent": r["floating"],
+            "collisions": r["collisions"], "sans_point_d_accroche": r["no_snap"],
+            "résumé": "contrôle complet vert : rien ne vole, aucune collision" if ok else
+                      f"{len(r['floating'])} pièce(s) volent, {len(r['collisions'])} collision(s)"}
+
+
+def _save_img(img, path: Path) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), img)
+    return str(path)
+
+
+def render(views=("face", "droite", "dessus", "3/4"), highlight=None, labels=None, only=None, cut_k: float | None = None,
+           size: int = 420, model: str | None = None) -> dict:
+    """Rendu rapide sous plusieurs vues (une image en mosaïque). highlight / only : sélections ; labels : true (toutes les
+    pièces visibles) ou une sélection ; cut_k : cache tout ce qui est au-dessus de la hauteur k (voir l'intérieur)."""
+    m = _current(model)
+    parts = m.parts
+    if isinstance(views, str):
+        views = [v.strip() for v in views.split(",") if v.strip()]
+    shown = parts
+    if only:
+        keep = set(select_ids(parts, only))
+        shown = [p for p in parts if p["id"] in keep]
+    if cut_k is not None:
+        shown = [p for p in shown if geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1][1] > -cut_k * 8 - 0.5]
+    hl = set(select_ids(parts, highlight)) if highlight else None
+    lab = True if labels is True else (set(select_ids(parts, labels)) if labels else None)
+    ims, vis = [], {}
+    for v in views:
+        im, visible = _render(shown, v, size=size, highlight=hl, labels=lab, frame_parts=parts, title=v)
+        ims.append(im)
+        vis[v] = len(visible)
+    path = _save_img(montage(ims, 2 if len(ims) > 1 else 1), m.dir / "renders" / f"v{m.version:04d}-{'_'.join(views).replace('/', '-')}.png")
+    return {"image": path, "version": m.version, "pièces_visibles": vis,
+            "lecture": "règles : x et z en tenons, k en plates ; numéros = ids des pièces (sans le « p »)"}
+
+
+__all__ = [n for n in dir() if not n.startswith("_")]
+_ = Conflict
