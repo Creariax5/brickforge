@@ -743,7 +743,10 @@ def _note(path: Path, html=False) -> dict:
         head, _, body = text[3:].partition("\n---")
         for line in head.strip().splitlines():
             k, _, v = line.partition(":")
-            meta[k.strip()] = v.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":   # valeur entre guillemets (titre avec « : »)
+                v = v[1:-1]
+            meta[k.strip()] = v
     metrics = []
     for item in meta.get("metrics", "").split(";"):
         k, _, v = item.partition("=")
