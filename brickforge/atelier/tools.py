@@ -735,10 +735,10 @@ def image_regions(name: str, n: int = 8, box=None, model: str | None = None) -> 
     return info
 
 
-def compare_image(name: str, refit: bool = False, model: str | None = None) -> dict:
+def compare_image(name: str, refit: bool = False, model: str | None = None, camera: dict | None = None) -> dict:
     from brickforge.atelier import compare
     m = _current(model)
-    img, res = compare.compare_image(m, name, refit)
+    img, res = compare.compare_image(m, name, refit, hint=camera)
     res["image"] = _save_img(img, m.dir / "renders" / f"v{m.version:04d}-compare-{name}.png")
     return res
 

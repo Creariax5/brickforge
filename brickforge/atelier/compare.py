@@ -57,8 +57,9 @@ def _score(parts, sc, cam, frame, pmask_small, scale):
     return _iou(pid >= 0, pmask_small)
 
 
-def fit_camera(parts, pmask, init=None):
-    """Caméra {az, el} et cadrage qui maximisent l'IoU des silhouettes."""
+def fit_camera(parts, pmask, init=None, hint=None):
+    """Caméra {az, el} et cadrage qui maximisent l'IoU des silhouettes. hint = {az, el} : recherche limitée autour de cet
+    angle (± 30° en azimut, ± 15° en élévation) — utile quand la forme est ambiguë (une boîte vue de face ou d'en haut)."""
     sc = view._scene(parts)
     H, W = pmask.shape
     scale = 200 / max(H, W)
@@ -68,6 +69,10 @@ def fit_camera(parts, pmask, init=None):
 
     def ev(az, el):
         nonlocal best
+        if hint is not None:
+            da = (az - hint["az"] + 180) % 360 - 180
+            if abs(da) > 30 or abs(el - hint["el"]) > 15:
+                return -1
         fr = _frame_for(parts, sc, az, el, pmask)
         if fr is None:
             return -1
@@ -75,8 +80,12 @@ def fit_camera(parts, pmask, init=None):
         if v > best[0]:
             best = (v, {"az": float(az % 360), "el": float(el)}, fr)
         return v
-    grid = [(a, e) for a in range(0, 360, 15) for e in (0, 12, 25, 40)] if init is None else \
-        [(init["az"] + da, init["el"] + de) for da in (-10, 0, 10) for de in (-8, 0, 8)]
+    if hint is not None:
+        grid = [(hint["az"] + da, hint["el"] + de) for da in (-30, -15, 0, 15, 30) for de in (-12, -6, 0, 6, 12)]
+    elif init is None:
+        grid = [(a, e) for a in range(0, 360, 15) for e in (0, 12, 25, 40)]
+    else:
+        grid = [(init["az"] + da, init["el"] + de) for da in (-10, 0, 10) for de in (-8, 0, 8)]
     for a, e in grid:
         ev(a, e)
     step = 6.0
@@ -121,7 +130,7 @@ def _grid_of(cam, frame, x0, y0, x1, y1):
     return {name: [geom.r2(round(hs[0] * 2) / 2), geom.r2(round(hs[1] * 2) / 2)], "k": [geom.r2(round(ks[0])), geom.r2(round(ks[1]))]}
 
 
-def compare_image(m, name, refit=False, out_dir=None):
+def compare_image(m, name, refit=False, out_dir=None, hint=None):
     img, info = images.get(m, name)
     pmask = images.mask(m, name)
     parts = m.parts
@@ -129,11 +138,13 @@ def compare_image(m, name, refit=False, out_dir=None):
         raise ValueError("modèle vide")
     cams = m.state.setdefault("cameras", {})
     prev = cams.get(name)
-    if prev and not refit:
-        cam, frame, _ = fit_camera(parts, pmask, init=prev["cam"])
+    if hint is not None:
+        cam, frame, _ = fit_camera(parts, pmask, hint=hint)
+    elif prev and not refit:
+        cam, frame, _ = fit_camera(parts, pmask, init=prev["cam"], hint=prev.get("hint"))
     else:
         cam, frame, _ = fit_camera(parts, pmask)
-    cams[name] = {"cam": cam, "frame": frame}
+    cams[name] = {"cam": cam, "frame": frame, "hint": hint or (prev or {}).get("hint")}
     m.save_state()
     rimg, _, pid = view.render(parts, camera=cam, frame=frame, ruler=False, return_pid=True)
     rmask = pid >= 0

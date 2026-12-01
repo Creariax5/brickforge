@@ -303,11 +303,13 @@ def image_regions(name: str, n: int = 8, box: list[float] | None = None, model: 
 
 
 @tool
-def compare_image(name: str, refit: bool = False, model: str | None = None) -> list:
+def compare_image(name: str, refit: bool = False, camera: dict | None = None, model: str | None = None) -> list:
     """Compare le modèle à une image : cale la caméra (gardée pour les fois suivantes ; refit=true pour recaler), puis
     silhouette (IoU), écart de contour, pièces dont la couleur diffère de l'image (avec leurs ids), zones en trop ou
-    manquantes (avec leur emprise approchée sur la grille). Image : image | rendu même caméra | écarts."""
-    return _out(T.compare_image(name, refit, model))
+    manquantes (avec leur emprise approchée sur la grille). Image : image | rendu même caméra | écarts.
+    camera = {az, el} : angle approximatif de la prise de vue (az 0 = de face, 90 = côté droit ; el > 0 = d'en haut),
+    si le calage automatique se trompe (formes ambiguës comme une boîte) ; il est gardé pour les fois suivantes."""
+    return _out(T.compare_image(name, refit, model, camera))
 
 
 @tool
