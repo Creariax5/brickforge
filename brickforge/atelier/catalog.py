@@ -37,7 +37,7 @@ FR = {
     "lisse": "tile", "bord": "edge", "plat": "flat", "large": "wide", "fleur": "flower", "feuille": "leaf",
     "dent": "tooth", "griffe": "claw", "corne": "horn", "queue": "tail", "aile": "wing", "macaroni": "macaroni",
     "minifig": "minifig", "cheveux": "hair", "tete": "head", "roue": "wheel", "pneu": "tire", "vitre": "glass",
-    "fenetre": "window", "porte": "door", "escalier": "stairs", "colonne": "column", "support": "support",
+    "triangulaire": "triangular", "triangle": "triangular", "fenetre": "window", "porte": "door", "escalier": "stairs", "colonne": "column", "support": "support",
 }
 STOP = {"de", "du", "la", "le", "les", "a", "avec", "en", "un", "une", "et", "sur", "x"}
 

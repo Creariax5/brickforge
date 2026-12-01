@@ -47,7 +47,7 @@ def resolve(color) -> int:
         return c
     s = str(color).strip()
     if re.fullmatch(r"#?[0-9A-Fa-f]{6}", s):
-        return nearest_hex(s)
+        return nearest_hex(s, COMMON)
     n = norm(s)
     for c, fr in FR.items():
         if norm(fr) == n:
@@ -81,3 +81,7 @@ def nearest_hex(h: str, among=None) -> int:
 def bgr(code: int) -> tuple[int, int, int]:
     v = LD.get(int(code), {"hex": "808080"})["hex"]
     return int(v[4:6], 16), int(v[2:4], 16), int(v[0:2], 16)
+
+
+# couleurs unies courantes : celles qu'on propose pour lire une image (pas de nacré, métallisé, moucheté…)
+COMMON = [c for c in FR if c in LD and not LD[c]["trans"]]

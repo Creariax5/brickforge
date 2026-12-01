@@ -7,6 +7,7 @@ contrôle (rien ne vole ? collisions ?) et ce qui est nouveau depuis la version 
 Sélection de pièces (paramètre `select`, un dict ; les critères se cumulent) :
   {"ids": "p3,p7,p10-p14"} ou {"ids": ["p3", "p7"]}, {"group": "cheveux"}, {"part": "3070b"}, {"color": "bleu marine"},
   {"box": {"x": [0, 2], "z": [-1, 1], "k": [30, 40]}}   (pièces dont le centre est dans la boîte, en tenons / plates)
+  {"visible": true}  (pièces visibles de l'extérieur, sous 7 angles ; false : les pièces cachées)
   {"all": true}
 """
 
@@ -89,6 +90,10 @@ def select_ids(parts, select) -> list[str]:
     if select.get("color") is not None:
         c = colors.resolve(select["color"])
         keep = [p for p in keep if p["color"] == c]
+    if select.get("visible") is not None:
+        from brickforge.atelier.priors.brickheadz import visible_ids
+        vis = visible_ids(parts)
+        keep = [p for p in keep if (p["id"] in vis) == bool(select["visible"])]
     if select.get("box"):
         b = select["box"]
         res = []
@@ -437,7 +442,8 @@ def attach_options(part: str, to: str, color=71, my_snap: str | None = None, lim
 
 
 def attach(part: str, color, to: str, my_snap: str | None = None, option: int | None = None, spin: float | None = None,
-           group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> dict:
+           group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None,
+           slide: float = 0.0, haut: str | None = None, avant: str | None = None) -> dict:
     """Accroche `part` par un de ses points (my_snap, ex. « F1 » ; sinon le meilleur) sur le point libre `to` d'une pièce
     posée (ex. « p17.M3 »). L'Atelier calcule la position et l'orientation. Sans `option`, prend la meilleure : reliée au
     plus de pièces, sans collision, debout de préférence."""
@@ -445,7 +451,17 @@ def attach(part: str, color, to: str, my_snap: str | None = None, option: int | 
     m.guard()
     sc = m.scene()
     code = colors.resolve(color)
-    cands = engine.attach_candidates(sc, str(part), code, to, my_snap, spin=spin, want=12)
+    want = 200 if (haut or avant) else 12
+    cands = engine.attach_candidates(sc, str(part), code, to, my_snap, spin=spin, want=want, slide=float(slide or 0))
+    if haut or avant:                                   # orientation voulue : on ne garde que les poses qui la respectent
+        wh = geom.dir_name(geom.dir_vec(haut)) if haut else None
+        wa = geom.dir_name(geom.dir_vec(avant)) if avant else None
+        keep = [c for c in cands if (wh is None or geom.orient_names(c["R"])["haut"] == wh)
+                and (wa is None or geom.orient_names(c["R"])["avant"] == wa)]
+        if not keep:
+            seen = sorted({(geom.orient_names(c["R"])["haut"], geom.orient_names(c["R"])["avant"]) for c in cands})
+            raise ValueError(f"aucune pose de {part} sur {to} avec haut={haut}, avant={avant} ; poses possibles (haut, avant) : {seen}")
+        cands = keep
     if not cands:
         raise ValueError(f"aucune façon d'accrocher {part} sur {to} (genres ou types de points incompatibles)")
     occ = _occupant(sc, to)
@@ -468,7 +484,7 @@ def attach(part: str, color, to: str, my_snap: str | None = None, option: int | 
     p["m"] = c["m"]
     n_ok = sum(x["ok"] for x in cands)
     params = {"part": str(part), "color": code, "to": to, "my_snap": c["my_snap"], "option": option, "spin": spin,
-              "group": group, "note": note}
+              "slide": slide, "haut": haut, "avant": avant, "group": group, "note": note}
     extra = {"options_valides": n_ok, "choisie": cands.index(c)}
     if n_ok > 1 and option is None:
         extra["autres"] = "d'autres poses valides existent : attach_options pour les voir, attach(option=n) pour en choisir une"
@@ -542,13 +558,30 @@ def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = Fa
 
 
 def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = None, dry_run: bool = False,
-           model: str | None = None) -> dict:
+           model: str | None = None, about: str | None = None) -> dict:
     """Tourne les pièces autour d'un axe (haut = vertical ; droite = axe x ; avant = axe z), d'un angle en degrés
     (anti-horaire vu depuis le bout de l'axe : axe haut, 90° envoie la droite vers l'arrière), autour de `pivot` {x, z, k} (centre de la sélection par défaut)."""
     m = _current(model)
     m.guard()
     ids = select_ids(m.parts, select)
     sel = [p for p in m.parts if p["id"] in ids]
+    if about:                                          # articulation : autour de l'axe d'un point d'accroche (« p12.M3 »)
+        pid_, _, sn = about.partition(".")
+        sc = m.scene()
+        if pid_ not in sc.index:
+            raise ValueError(f"pièce inconnue : {pid_}")
+        tp = sc.parts[sc.index[pid_]]
+        j = next((n for n, x in enumerate(engine.named_snaps(tp["part"])) if x["name"].lower() == sn.lower()), None)
+        if j is None:
+            raise ValueError(f"point inconnu : {about}")
+        _, P, AX, _ = sc.wsnaps(tp)[j]
+        Q = geom.rot_axis(AX, deg)
+
+        def fn(p):
+            R, t = geom.Rt(p["m"])
+            p["m"] = geom.m_of(Q @ R, Q @ (t - P) + P)
+            return p
+        return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "about": about}, dry_run)
     if pivot:
         P = np.array([pivot.get("x", 0) * 20, -pivot.get("k", 0) * 8, pivot.get("z", 0) * 20])
     else:
@@ -667,12 +700,274 @@ def render(views=("face", "droite", "dessus", "3/4"), highlight=None, labels=Non
     lab = True if labels is True else (set(select_ids(parts, labels)) if labels else None)
     ims, vis = [], {}
     for v in views:
-        im, visible = _render(shown, v, size=size, highlight=hl, labels=lab, frame_parts=parts, title=v)
+        im, visible = _render(shown, v, size=size, highlight=hl, labels=lab, frame_parts=shown if only else parts, title=v)
         ims.append(im)
         vis[v] = len(visible)
     path = _save_img(montage(ims, 2 if len(ims) > 1 else 1), m.dir / "renders" / f"v{m.version:04d}-{'_'.join(views).replace('/', '-')}.png")
     return {"image": path, "version": m.version, "pièces_visibles": vis,
             "lecture": "règles : x et z en tenons, k en plates ; numéros = ids des pièces (sans le « p »)"}
+
+
+
+
+# ==================================================================== images et comparaisons (V1)
+
+def image_load(path: str, name: str | None = None, kind: str = "inspiration", model: str | None = None) -> dict:
+    """Ajoute une image de référence au modèle : photo, reference (vraie LEGO) ou inspiration (concept IA)."""
+    from brickforge.atelier import images
+    m = _current(model)
+    return images.register(m, path, name, kind)
+
+
+def image_zoom(name: str, box=None, model: str | None = None) -> dict:
+    from brickforge.atelier import images
+    m = _current(model)
+    img, info = images.zoom(m, name, box)
+    info["image"] = _save_img(img, m.dir / "renders" / f"zoom-{name}-{'_'.join(map(str, info['zone']))}.png")
+    return info
+
+
+def image_regions(name: str, n: int = 8, box=None, model: str | None = None) -> dict:
+    from brickforge.atelier import images
+    m = _current(model)
+    img, info = images.regions(m, name, n, box)
+    info["image"] = _save_img(img, m.dir / "renders" / f"zones-{name}.png")
+    return info
+
+
+def compare_image(name: str, refit: bool = False, model: str | None = None) -> dict:
+    from brickforge.atelier import compare
+    m = _current(model)
+    img, res = compare.compare_image(m, name, refit)
+    res["image"] = _save_img(img, m.dir / "renders" / f"v{m.version:04d}-compare-{name}.png")
+    return res
+
+
+def side_by_side(name: str, model: str | None = None) -> dict:
+    from brickforge.atelier import compare
+    m = _current(model)
+    img, res = compare.side_by_side(m, name)
+    res["image"] = _save_img(img, m.dir / "renders" / f"v{m.version:04d}-cote-a-cote-{name}.png")
+    return res
+
+
+def _ref_parts(ref: str):
+    kind, _, r = ref.partition(":")
+    if kind == "official":
+        from brickforge.atelier.priors import brickheadz as BH
+        f = BH.fig(r)
+        return BH._parts_of(f), f"{f['set']} ({f['fig'] + 1}/{f.get('nfigs', 1)})"
+    if kind == "atelier":
+        return Model(r).parts, r
+    raise ValueError("référence : « official:<set>:<fig> » ou « atelier:<nom> »")
+
+
+def compare_volume(ref: str, model: str | None = None) -> dict:
+    """Volume commun avec une vraie LEGO (mesure principale du cahier) ou un autre modèle de l'Atelier."""
+    from brickforge.atelier import compare
+    m = _current(model)
+    parts, label = _ref_parts(ref)
+    res = compare.compare_volume(m.parts, parts)
+    res.update({"référence": label, "version": m.version})
+    return res
+
+
+def concept_generate(source: str, out_name: str | None = None, view: str | None = None, variation: str | None = None,
+                     model: str | None = None) -> dict:
+    """Concept Gemini (protocole de la note 00) à partir d'une image du modèle (nom) ou d'un fichier ; rangé en inspiration."""
+    from brickforge.atelier import concept, images
+    m = _current(model)
+    if source in m.state.get("images", {}):
+        src = m.dir / "images" / m.state["images"][source]["file"]
+    else:
+        src = Path(source).expanduser()
+        if not src.exists():
+            raise ValueError(f"source inconnue : {source}")
+    out_name = out_name or f"concept-{view or 'principal'}-{len(m.state.get('images', {})) + 1}"
+    res = concept.generate(m, src, out_name, view, variation)
+    images.register(m, res["fichier"], out_name, "inspiration")
+    res["image"] = res["fichier"]
+    res["nom"] = out_name
+    return res
+
+
+# ==================================================================== construction (V1)
+
+def mirror(select, plane_x: float = 0.0, copy: bool = True, dry_run: bool = False, model: str | None = None) -> dict:
+    """Reflète des pièces par le plan x = plane_x (gauche ↔ droite) : copy=true ajoute les copies (construire un côté,
+    puis l'autre), false les déplace. Les pièces asymétriques sont remplacées par leur version miroir (Left ↔ Right)."""
+    from brickforge.atelier import build
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+    new, skipped = [], []
+    for p in [q for q in m.parts if q["id"] in ids]:
+        q = build.mirror_pose(p, float(plane_x))
+        if q is None:
+            skipped.append(p["id"])
+            continue
+        if copy:
+            q = {**q, "id": m.new_id()}
+            if any(engine.same(q, o) for o in m.parts):       # pièce sur le plan de symétrie : déjà là
+                m.state["next_id"] -= 1
+                continue
+        new.append(q)
+    if copy:
+        parts = m.parts + new
+        touched = [q["id"] for q in new]
+    else:
+        rep = {q["id"]: q for q in new}
+        parts = [rep.get(p["id"], p) for p in m.parts]
+        touched = list(rep)
+    info = {"pièces_reflétées": len(new), "remplacées_par_leur_miroir": sorted({q["part"] for q in new} - {p["part"] for p in m.parts if p["id"] in ids})}
+    if skipped:
+        info["sans_miroir_connu"] = skipped
+    if dry_run:
+        r = engine.Scene(parts).check(touched=touched)
+        info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
+        return info
+    res = m.commit("mirror", {"select": select, "plane_x": plane_x, "copy": copy}, parts, touched=touched)
+    return _scene_result(m, res, info)
+
+
+def cover(select=None, direction: str = "haut", kind: str = "tuiles", color="gris clair", max_size=(2, 4),
+          group: str | None = None, model: str | None = None) -> dict:
+    """Couvre les tenons libres (et visibles) tournés vers `direction` des pièces sélectionnées, avec des tuiles (surface
+    lisse) ou des plaques, les plus grandes d'abord. Chaque tuile est accrochée et vérifiée par le moteur."""
+    from brickforge.atelier import build
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select) if select else [p["id"] for p in m.parts]
+    code = colors.resolve(color)
+    added, left = build.cover(m.scene(), ids, direction, "tuiles" if kind.startswith("tuile") else "plaques", code,
+                              m.new_id, tuple(max_size))
+    if group:
+        for p in added:
+            p["group"] = group
+    if not added:
+        return {"résumé": "aucun tenon libre à couvrir dans cette direction", "restés_libres": left[:20]}
+    res = m.commit("cover", {"select": select, "direction": direction, "kind": kind, "color": code}, m.parts + added,
+                   touched=[p["id"] for p in added])
+    return _scene_result(m, res, {"ajoutées": [f"{p['id']} {p['part']}" for p in added], "restés_libres": left[:20]})
+
+
+def fill(box: dict, color="gris clair", bricks: bool = True, group: str | None = None, model: str | None = None) -> dict:
+    """Remplit les cases libres d'une boîte {x: [a, b], z: [a, b], k: [a, b]} de briques et plaques (intérieur caché)."""
+    from brickforge.atelier import build
+    m = _current(model)
+    m.guard()
+    added = build.fill_box(m.scene(), box, colors.resolve(color), m.new_id, bricks)
+    if group:
+        for p in added:
+            p["group"] = group
+    if not added:
+        return {"résumé": "la boîte est déjà pleine"}
+    res = m.commit("fill", {"box": box, "color": colors.resolve(color), "bricks": bricks}, m.parts + added,
+                   touched=[p["id"] for p in added])
+    return _scene_result(m, res, {"ajoutées": len(added)})
+
+
+# ==================================================================== a priori BrickHeadz (V1)
+
+def prior_nearest(image: str | None = None, source: str | None = None, k: int = 5, exclude_set: str | None = None,
+                  model: str | None = None) -> dict:
+    """BrickHeadz officielles les plus proches : d'une image du modèle (silhouette de face + couleurs), ou d'une forme
+    (source = « model » pour le modèle courant, « official:<id> », « atelier:<nom> » : volume commun, note 15)."""
+    from brickforge.atelier import images
+    from brickforge.atelier.priors import brickheadz as BH
+    if image:
+        m = _current(model)
+        img, _ = images.get(m, image)
+        res = BH.nearest_image(img, images.mask(m, image), k, exclude_set)
+        return {"plus_proches": res, "selon": "silhouette de face (60 %) et couleurs visibles (40 %)"}
+    if source in (None, "model"):
+        parts = _current(model).parts
+    else:
+        parts, _ = _ref_parts(source)
+        if source.startswith("official:") and not exclude_set:
+            exclude_set = source.split(":")[1]
+    return {"plus_proches": BH.nearest_model(parts, k, exclude_set), "selon": "volume commun (vraie forme, note 15)"}
+
+
+def prior_skeleton(official: str, name: str, overwrite: bool = False) -> dict:
+    """Nouveau modèle à partir de la structure cachée d'une officielle (noyau de tête, cadre du corps) et de son socle :
+    tout ce qui se voit est à refaire."""
+    from brickforge.atelier.priors import brickheadz as BH
+    parts, f, struct = BH.skeleton(official)
+    parts = _ground([dict(p) for p in parts])
+    struct = set(struct)
+    for i, p in enumerate(parts):
+        p["group"] = "structure visible" if p["id"] in struct else "squelette"
+        p["id"] = f"p{i + 1}"
+    m = Model.create(name, parts, "prior_skeleton", {"official": official}, overwrite=overwrite)
+    e = next(x for x in BH.index()[0] if x["id"] == official)
+    m.state["head_y"] = e.get("head_y")                    # bas de tête de l'officielle : sert à recaler les modules de tête
+    m.save_state()
+    _set_current(name)
+    out = model_summary(name)
+    out["source"] = (f"{f['set']} ({f['fig'] + 1}/{f.get('nfigs', 1)}) : pièces cachées, socle, et {len(struct)} pièces "
+                     f"visibles qui portent la structure (groupe « structure visible » : à recolorer ou remplacer)")
+    return out
+
+
+def prior_modules(query: str = "", zone: str | None = None, color=None, limit: int = 8) -> dict:
+    """Modules des 101 BrickHeadz (les pièces visibles d'une zone d'une figurine) : zone = dessus (cheveux, chapeau),
+    face, tete, corps, bras, jambes, socle, hors. Recherche par mots (set, pièces, couleurs), avec vignettes."""
+    from brickforge.atelier.priors import brickheadz as BH
+    mods = BH.search_modules(query, zone, color, limit)
+    out = {"modules": [{"id": mod["id"], "set": e["set"], "zone": mod["zone"], "pièces": mod["n"], "couleurs": mod["couleurs"],
+                        "détail": mod["pièces"]} for e, mod in mods]}
+    im = BH.thumbs(mods)
+    if im is not None:
+        out["image"] = _save_img(im, BASE / "_modules" / f"{re.sub(r'[^a-z0-9]+', '-', geom.norm(query or zone or 'tous'))}.png")
+    return out
+
+
+def prior_insert(module: str, recolor: dict | None = None, dx: float = 0, dz: float = 0, dk: float = 0,
+                 replace: bool = False, group: str | None = None, dry_run: bool = False, model: str | None = None) -> dict:
+    """Greffe un module BrickHeadz sur le modèle (zones de tête recalées sur le bas de tête du modèle). recolor :
+    {"ancienne couleur": "nouvelle"} ; replace=true : enlève d'abord les pièces visibles du modèle qui occupent la place
+    du module."""
+    from brickforge.atelier.priors import brickheadz as BH
+    m = _current(model)
+    m.guard()
+    ps, mod, dy = BH.aligned_module(module, m.parts, dx, dz, dk, m.state.get("head_y"))
+    cmap = {colors.resolve(a): colors.resolve(b) for a, b in (recolor or {}).items()}
+    new, recolored = [], []
+    base = [dict(p) for p in m.parts]
+    for p in ps:
+        col = cmap.get(p["color"], p["color"])
+        twin = next((q for q in base if engine.same(q, p)), None)
+        if twin is not None:                               # déjà là (structure du squelette) : on prend sa couleur
+            if twin["color"] != col:
+                twin["color"] = col
+                recolored.append(twin["id"])
+            continue
+        new.append({"id": m.new_id(), "part": p["part"], "color": col, "m": p["m"], "group": group or mod["zone"]})
+    removed = []
+    if replace:
+        lo = np.min([geom.world_body_box(p["part"], *geom.Rt(p["m"]))[0] for p in new], 0) - 2
+        hi = np.max([geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1] for p in new], 0) + 2
+        from brickforge.atelier.priors.brickheadz import visible_ids
+        vis = visible_ids(base)
+        for p in base:
+            if p["id"] not in vis:
+                continue
+            a, b = geom.world_body_box(p["part"], *geom.Rt(p["m"]))
+            c = (a + b) / 2
+            if (c >= lo).all() and (c <= hi).all():
+                removed.append(p["id"])
+        base = [p for p in base if p["id"] not in removed]
+    parts = base + new
+    info = {"module": module, "ajoutées": len(new), "déjà_là_recolorées": recolored, "enlevées": removed,
+            "recalage_tête_plates": geom.r2(-dy / 8)}
+    if dry_run:
+        r = engine.Scene(parts).check(touched=[p["id"] for p in new])
+        info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
+        return info
+    res = m.commit("prior_insert", {"module": module, "recolor": recolor, "dx": dx, "dz": dz, "dk": dk, "replace": replace},
+                   parts, touched=[p["id"] for p in new] + recolored, removed=removed)
+    return _scene_result(m, res, info)
 
 
 __all__ = [n for n in dir() if not n.startswith("_")]

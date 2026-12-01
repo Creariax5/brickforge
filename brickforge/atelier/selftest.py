@@ -70,6 +70,23 @@ def main():
 
         r = T.render(["face", "3/4"], labels=True)
         assert r["pièces_visibles"]["face"] >= 3, r
+
+        # ---- V1 : orientation voulue, symétrie (y compris Left/Right), couverture, remplissage, articulation
+        T.model_new(NAME, overwrite=True)
+        r = T.fill({"x": [-2, 2], "z": [-1, 1], "k": [1, 7]}, "rouge")
+        assert r["contrôle"]["volent"] == [] and r["ajoutées"] == 2, r
+        r = T.place("43722", "bleu", -3, 1, 1)                     # plaque biseautée « Right » à gauche
+        r = T.mirror({"ids": r["pièce"]["id"]}, plane_x=0)
+        assert r["remplacées_par_leur_miroir"], r                  # devient sa version « Left »
+        hl = T.attach("4070", "blanc", T.free_snaps({"part": "3958"}, kind="tenon", direction="haut")["points"][0]["snap"])
+        r = T.cover({"all": True}, "haut", "tuiles", "blanc")
+        assert r["contrôle"]["volent"] == [] and r["contrôle"]["collisions"] == [] and not r["restés_libres"], r
+        stud = T.free_snaps({"ids": hl["pièce"]["id"]}, direction="avant")["points"][0]["snap"]
+        r = T.attach("25269", "noir", stud, haut="avant", avant="droite")
+        assert r["pièce"]["haut"] == "avant" and r["pièce"]["avant"] == "droite", r
+        assert T.check()["résumé"].startswith("contrôle complet vert")
+        r = T.compare_volume(f"atelier:{NAME}")
+        assert r["volume_commun"] == 1.0, r
         print("auto-test de l'Atelier : tout est bon")
     finally:
         shutil.rmtree(BASE / NAME, ignore_errors=True)

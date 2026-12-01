@@ -268,6 +268,27 @@ Ce qui a demandé environ 200 lignes de Python et plusieurs reprises (frange qui
 - Pas encore fait en V0 : `mirror`, `cover`, `fill`, `copy_group` (lot V1), et la vérification à l'œil du suivi en direct
   dans l'app.
 
+### État au 01/12/2026 : V1 livrée
+
+- 42 outils MCP. Nouveaux :
+  - images : `image_load`, `image_zoom`, `image_regions` ;
+  - comparaisons : `compare_image`, `side_by_side`, `compare_volume` ;
+  - Gemini : `concept_generate` ;
+  - construction : `mirror`, `cover`, `fill` ;
+  - a priori BrickHeadz : `prior_nearest`, `prior_skeleton`, `prior_modules`, `prior_insert`.
+- Angle libre : `attach(spin=…, slide=…)` pour les clips et charnières, et `rotate(about="p12.M3")` pour tourner autour d'une articulation. `attach(haut=…, avant=…)` choisit directement l'orientation.
+- **Critère de fin atteint** : le défi costume refait de zéro (`data/atelier/costume-v1`, repère v47, 126 pièces, contrôle complet vert).
+  - Méthode : le squelette de Marty, puis ses modules jambes, corps, visage et tête recolorés.
+  - Retouches : une **raie au milieu** (deux pentes courbes 2 × 2 à l'avant, des pentes 2 × 1 qui descendent vers les côtés), un col en V net, une frange et des cheveux latéraux.
+  - Comparaison avec l'image (inspiration, pas une mesure publiable) : silhouette 0,908 pour la v1 recolorée, 0,922 à la fin.
+- Ce que la V1 a corrigé en chemin :
+  - les zones de tête sont recalées sur le vrai bas de tête (étage de 22885 assez profond pour être une tête) ;
+  - le squelette garde les pièces visibles qui portent la structure ;
+  - la symétrie trouve le miroir d'une pièce sous ses 24 orientations, ou sa version Left/Right ;
+  - la comparaison des couleurs corrige la luminosité de l'image et ignore les couleurs voisines.
+- Pas encore vérifié : `concept_generate` (pas de clé Gemini sur cette machine).
+- Index BrickHeadz (`data/atelier/brickheadz_index.json`) : construit au premier usage, environ 1 min 30.
+
 ## 10. Mesurer l'Atelier
 
 L'Atelier se mesure comme une méthode : une note du cahier de recherche, sur un échantillon fixe.

@@ -48,6 +48,7 @@ suivent en direct dans l'app, onglet Bac à sable.
 .venv/bin/python -m brickforge.atelier.server      # serveur MCP (stdio), lancé par Claude Code
 .venv/bin/python -m brickforge.atelier.selftest    # auto-test
 .venv/bin/python -m brickforge.atelier.catalog --build   # reconstruit l'index des pièces (LDraw + Rebrickable)
+.venv/bin/python -m brickforge.atelier.priors.brickheadz --build   # index des 101 BrickHeadz (modules, squelettes)
 ```
 
 ## Modules

@@ -29,7 +29,10 @@ FAÇON DE TRAVAILLER :
 3. Pour poser : attach (accrocher sur un point libre, le plus sûr) ou place (coordonnées de grille). free_snaps montre où
    l'on peut accrocher. dry_run=true pour essayer sans enregistrer.
 4. Chaque modification renvoie le contrôle (rien ne vole ? collisions ?) : corriger tout de suite ce qui est signalé.
-5. render souvent (labels=true pour lire les numéros des pièces) et comparer à l'image de référence.
+5. render souvent (labels=true pour lire les numéros des pièces) ; image_load puis compare_image / side_by_side pour
+   comparer à l'image ; compare_volume contre une vraie LEGO (mesure principale).
+   A priori BrickHeadz : prior_nearest, prior_skeleton, prior_modules, prior_insert. mirror pour la symétrie,
+   cover pour finir une surface en tuiles, fill pour un intérieur caché.
 6. check (contrôle complet) avant de présenter un modèle comme réussi. model_mark pour nommer une version.
 Le modèle est visible en direct dans Brick Forge Lab (Bac à sable, même nom). Tout est versionné : model_undo, model_goto.
 
@@ -185,13 +188,15 @@ def place(part: str, color: str | int, x: float, z: float, k: float, haut: str =
 
 @tool
 def attach(part: str, color: str | int, to: str, my_snap: str | None = None, option: int | None = None,
-           spin: float | None = None, group: str | None = None, note: str | None = None, dry_run: bool = False,
-           model: str | None = None) -> list:
+           spin: float | None = None, slide: float = 0.0, haut: str | None = None, avant: str | None = None,
+           group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> list:
     """Accroche une pièce sur un point libre d'une pièce posée (to = « p17.M3 », voir free_snaps). L'Atelier calcule
     position et orientation. my_snap : le point de la nouvelle pièce à utiliser (« F1 », voir part_info) ; sinon, la
     meilleure pose : reliée au plus de pièces, sans collision, debout de préférence. option : choisir une pose de
-    attach_options. spin : rotation (0, 90, 180, 270) autour de l'axe du point."""
-    return _out(T.attach(part, color, to, my_snap, option, spin, group, note, dry_run, model))
+    attach_options. spin : rotation autour de l'axe du point, en degrés, quelconque (0, 90… ou 30 pour une charnière ou un
+    clip sur une barre : angle libre). slide : glissement le long de l'axe, en tenons (barre dans un clip).
+    haut / avant : orientation voulue de la pièce (ex. une tuile sur un tenon de face : haut=avant, avant=droite)."""
+    return _out(T.attach(part, color, to, my_snap, option, spin, group, note, dry_run, model, slide, haut, avant))
 
 
 @tool
@@ -222,11 +227,12 @@ def move(select: dict | str, dx: float = 0, dz: float = 0, dk: float = 0, dry_ru
 
 
 @tool
-def rotate(select: dict | str, deg: float = 90, axis: str = "haut", pivot: dict | None = None, dry_run: bool = False,
-           model: str | None = None) -> list:
+def rotate(select: dict | str, deg: float = 90, axis: str = "haut", pivot: dict | None = None, about: str | None = None,
+           dry_run: bool = False, model: str | None = None) -> list:
     """Tourne des pièces de `deg` degrés autour d'un axe (haut = vertical, droite = axe x, avant = axe z), anti-horaire vu
-    depuis le bout de l'axe, autour de pivot {x, z, k} (centre de la sélection par défaut)."""
-    return _out(T.rotate(select, deg, axis, pivot, dry_run, model))
+    depuis le bout de l'axe, autour de pivot {x, z, k} (centre de la sélection par défaut). about = « p12.M3 » : tourne
+    autour de l'axe de ce point d'accroche (charnière, clip sur barre) ; l'angle est libre."""
+    return _out(T.rotate(select, deg, axis, pivot, dry_run, model, about))
 
 
 @tool
@@ -271,6 +277,118 @@ def render(views: list[str] | str = "face,droite,dessus,3/4", highlight: dict | 
     chaque pièce visible (ou une sélection) ; highlight : sélection mise en valeur, le reste pâli ; only : ne montrer que
     la sélection ; cut_k : cacher tout ce qui est au-dessus de la hauteur k (voir l'intérieur)."""
     return _out(T.render(views, highlight, labels, only, cut_k, size, model))
+
+
+# ------------------------------------------------------------------ images et comparaisons
+
+@tool
+def image_load(path: str, name: str | None = None, kind: str = "inspiration", model: str | None = None) -> list:
+    """Ajoute une image de référence au modèle courant. kind : photo (vraie photo), reference (vraie LEGO : peut servir de
+    cible de mesure) ou inspiration (concept Gemini : guide la conception, jamais cible d'une mesure publiée)."""
+    return _out(T.image_load(path, name, kind, model))
+
+
+@tool
+def image_zoom(name: str, box: list[float] | None = None, model: str | None = None) -> list:
+    """Agrandit une zone d'une image de référence. box = [x0, y0, x1, y1] en fractions de l'image (0 à 1) ou en pixels.
+    Quadrillage tous les 10 % avec les positions, pour lire les pièces, compter les tenons et viser le zoom suivant."""
+    return _out(T.image_zoom(name, box, model))
+
+
+@tool
+def image_regions(name: str, n: int = 8, box: list[float] | None = None, model: str | None = None) -> list:
+    """Découpe le sujet de l'image en zones de couleur : couleur de l'image, couleur LDraw la plus proche, part du sujet,
+    boîte. Image numérotée en retour."""
+    return _out(T.image_regions(name, n, box, model))
+
+
+@tool
+def compare_image(name: str, refit: bool = False, model: str | None = None) -> list:
+    """Compare le modèle à une image : cale la caméra (gardée pour les fois suivantes ; refit=true pour recaler), puis
+    silhouette (IoU), écart de contour, pièces dont la couleur diffère de l'image (avec leurs ids), zones en trop ou
+    manquantes (avec leur emprise approchée sur la grille). Image : image | rendu même caméra | écarts."""
+    return _out(T.compare_image(name, refit, model))
+
+
+@tool
+def side_by_side(name: str, model: str | None = None) -> list:
+    """L'image et le rendu du modèle sous la même caméra, côte à côte, numéros des pièces compris : pour juger soi-même."""
+    return _out(T.side_by_side(name, model))
+
+
+@tool
+def compare_volume(ref: str, model: str | None = None) -> list:
+    """Volume commun (mesure principale du cahier) entre le modèle et une vraie LEGO (« official:<set>:<fig> ») ou un
+    autre modèle (« atelier:<nom> »), au meilleur décalage d'un demi-tenon ; et les plus grosses zones d'écart (grille)."""
+    return _out(T.compare_volume(ref, model))
+
+
+@tool
+def concept_generate(source: str, out_name: str | None = None, view: str | None = None, variation: str | None = None,
+                     model: str | None = None) -> list:
+    """Concept Gemini, protocole de la note 00 : prompt de référence de Florian ; view (face, dos, droite, gauche, dessus,
+    3/4) = même modèle sous un autre angle, le concept joint ; variation = UNE chose ajoutée au prompt. source : nom d'une
+    image du modèle ou chemin. Le résultat est rangé comme inspiration. Demande GEMINI_API_KEY."""
+    return _out(T.concept_generate(source, out_name, view, variation, model))
+
+
+# ------------------------------------------------------------------ construction
+
+@tool
+def mirror(select: dict | str, plane_x: float = 0.0, copy: bool = True, dry_run: bool = False, model: str | None = None) -> list:
+    """Symétrie gauche ↔ droite par le plan x = plane_x (en tenons ; 0 = axe du modèle). copy=true : ajoute les copies
+    reflétées (construire un côté, puis l'autre) ; false : déplace. Les pièces asymétriques sont remplacées par leur
+    version miroir (Left ↔ Right), sinon signalées."""
+    return _out(T.mirror(select, plane_x, copy, dry_run, model))
+
+
+@tool
+def cover(select: dict | str | None = None, direction: str = "haut", kind: str = "tuiles", color: str | int = "gris clair",
+          max_size: list[int] = [2, 4], group: str | None = None, model: str | None = None) -> list:
+    """Couvre les tenons libres et visibles tournés vers `direction` (haut, avant, gauche…) des pièces sélectionnées, avec
+    des tuiles (surface lisse) ou des plaques, les plus grandes d'abord ; chaque pièce est accrochée et vérifiée."""
+    return _out(T.cover(select, direction, kind, color, tuple(max_size), group, model))
+
+
+@tool
+def fill(box: dict, color: str | int = "gris clair", bricks: bool = True, group: str | None = None, model: str | None = None) -> list:
+    """Remplit les cases libres d'une boîte {x: [a, b], z: [a, b], k: [a, b]} (tenons, plates) de briques et de plaques,
+    couche par couche (intérieur caché d'un volume)."""
+    return _out(T.fill(box, color, bricks, group, model))
+
+
+# ------------------------------------------------------------------ a priori BrickHeadz
+
+@tool
+def prior_nearest(image: str | None = None, source: str | None = None, k: int = 5, exclude_set: str | None = None,
+                  model: str | None = None) -> list:
+    """BrickHeadz officielles les plus proches : d'une image du modèle (silhouette de face + couleurs) ou d'une forme
+    (source = « model », « official:<id> », « atelier:<nom> » : volume commun)."""
+    return _out(T.prior_nearest(image, source, k, exclude_set, model))
+
+
+@tool
+def prior_skeleton(official: str, name: str, overwrite: bool = False) -> list:
+    """Nouveau modèle à partir de la structure cachée d'une BrickHeadz officielle (noyau de tête 22885, cadre du corps) et
+    de son socle. Tout ce qui se voit est à refaire d'après l'image."""
+    return _out(T.prior_skeleton(official, name, overwrite))
+
+
+@tool
+def prior_modules(query: str = "", zone: str | None = None, color: str | int | None = None, limit: int = 8) -> list:
+    """Cherche des modules dans les 101 BrickHeadz (les pièces visibles d'une zone d'une figurine). zone : dessus
+    (cheveux, chapeau, oreilles), face, tete, corps, bras, jambes, socle, hors. query : mots (personnage, pièces, couleurs).
+    Vignettes en retour ; l'id sert à prior_insert."""
+    return _out(T.prior_modules(query, zone, color, limit))
+
+
+@tool
+def prior_insert(module: str, recolor: dict | None = None, dx: float = 0, dz: float = 0, dk: float = 0,
+                 replace: bool = False, group: str | None = None, dry_run: bool = False, model: str | None = None) -> list:
+    """Greffe un module BrickHeadz sur le modèle courant : les zones de tête sont recalées sur le bas de tête du modèle.
+    recolor = {"ancienne": "nouvelle"} ; replace=true enlève d'abord les pièces visibles qui occupent la place du module ;
+    dx, dz (tenons), dk (plates) : décalage. Contrôle en retour."""
+    return _out(T.prior_insert(module, recolor, dx, dz, dk, replace, group, dry_run, model))
 
 
 def main():

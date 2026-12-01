@@ -320,9 +320,12 @@ def _verts(part):
 
 
 def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap: str | None = None,
-                      spin: float | None = None, want: int = 12) -> list[dict]:
+                      spin: float | None = None, want: int = 12, accept=None, slide: float = 0.0) -> list[dict]:
     """Toutes les façons d'accrocher `part` sur le point `target` (« p17.M3 ») : orientation, position, liaisons, collisions.
-    Les options valides (reliée, sans collision) d'abord, les plus de liaisons d'abord, puis la pièce debout."""
+    Les options valides (reliée, sans collision) d'abord, les plus de liaisons d'abord, puis la pièce debout.
+    spin : rotation autour de l'axe du point, quelconque (charnière, clip sur une barre : angle libre).
+    slide : glissement le long de l'axe, en tenons (barre dans un clip).
+    accept(links) : filtre appliqué avant le contrôle des collisions (ex. couvrir exactement ces tenons)."""
     pid, _, sname = target.partition(".")
     if pid not in scene.index:
         raise ValueError(f"pièce inconnue : {pid}")
@@ -345,7 +348,7 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
             R0 = geom.align(s["axis"], sign * T_ax)
             for sp in spins:
                 R = geom.clean(geom.rot_axis(T_ax, sp) @ R0)
-                t = T_pos - R @ s["pos"]
+                t = T_pos - R @ s["pos"] + T_ax * slide * 20.0
                 a = R @ s["axis"]
                 if not _match(T_pos, T_ax, T_raw, R @ s["pos"] + t, a / np.linalg.norm(a), s["raw"]):
                     continue
@@ -365,6 +368,8 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
         c["links"] = scene.links_with(cand, c["near"])
         c["upright"] = bool((c["R"] @ np.array([0, -1.0, 0]))[1] < -0.999)
         c["box"] = box
+    if accept is not None:
+        cands = [c for c in cands if accept(c["links"])]
     cands.sort(key=lambda c: (-len({l[0] for l in c["links"]}), not c["upright"], -len(c["links"])))
     out = []
     for c in cands:

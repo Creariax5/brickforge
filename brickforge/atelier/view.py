@@ -3,7 +3,7 @@ règles graduées en tenons et en plates, numéros des pièces, surbrillance, co
 
 Vues (repère de geom.py : on regarde la face du modèle depuis l'avant, −Z) :
   face, dos, droite (côté +X), gauche (côté −X), dessus (l'avant en bas de l'image), dessous, 3/4 (avant droit, d'en haut),
-  3/4_dos (arrière gauche, d'en haut).
+  3/4_dos (arrière gauche, d'en haut). Ou une caméra libre {az, el} (camera_basis).
 """
 
 from __future__ import annotations
@@ -55,31 +55,27 @@ def _scene(parts):
     return tris, np.concatenate(cols).astype(np.float32), np.concatenate(owner), n
 
 
-def render(parts, view="face", size=448, highlight=None, labels=None, frame_parts=None, ruler=True, title=None):
-    """Image BGR d'une vue. highlight : ids mis en valeur (les autres pâlis) ; labels : ids dont on écrit le numéro
-    (True = toutes les pièces assez visibles) ; frame_parts : pièces qui fixent le cadrage (toutes par défaut)."""
-    v, f, d, r = _basis(view)
-    W = H = size
-    img = np.full((H, W, 3), 255, np.uint8)
-    sc = _scene(parts)
-    fr = _scene(frame_parts) if frame_parts else sc
-    if sc is None or fr is None:
-        cv2.putText(img, "(aucune piece)", (20, H // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (90, 90, 90), 1, cv2.LINE_AA)
-        return img, []
-    tris, cols, owner, normals = sc
-    allv = fr[0].reshape(-1, 3)
-    pu, pv = allv @ r, allv @ d
-    cu, cv_ = (pu.min() + pu.max()) / 2, (pv.min() + pv.max()) / 2
-    margin = 34 if ruler else 10
-    s = (min(W, H) - 2 * margin) / max(pu.max() - pu.min(), pv.max() - pv.min(), 20)
+def camera_basis(az: float, el: float):
+    """Caméra libre : az = 0 face (caméra devant, côté −Z), 90 = côté droit (+X), 180 = dos ; el > 0 : vue d'en haut."""
+    a, e = np.radians(az), np.radians(el)
+    c = np.array([np.sin(a) * np.cos(e), -np.sin(e), -np.cos(a) * np.cos(e)])      # position de la caméra (direction)
+    f = -c
+    d = np.array([0.0, 1.0, 0.0]) if abs(el) < 89 else np.array([0.0, 0.0, -np.sign(el)])
+    d = d - (d @ f) * f
+    d /= np.linalg.norm(d)
+    return f, d, np.cross(d, f)
 
-    def to_px(P):
-        return W / 2 + s * (P @ r - cu), H / 2 + s * (P @ d - cv_)
+
+def rasterize(sc, parts, f, d, r, W, H, s, cu, cv_, highlight=None):
+    """Image BGR, indice de pièce par pixel (−1 = fond), avec contours. Écran = (W/2 + s(P·r − cu), H/2 + s(P·d − cv))."""
+    tris, cols, owner, normals = sc
     vv = tris.reshape(-1, 3)
-    x, y = to_px(vv)
+    x = W / 2 + s * (vv @ r - cu)
+    y = H / 2 + s * (vv @ d - cv_)
     z = vv @ f + 1e5
     tid = raster(x.reshape(-1, 3), y.reshape(-1, 3), z.reshape(-1, 3), W, H)
     fg = tid >= 0
+    img = np.full((H, W, 3), 255, np.uint8)
     light = -f * 0.7 - d * 0.55 + r * 0.25
     light /= np.linalg.norm(light)
     shade = 0.58 + 0.42 * np.abs(normals @ light)
@@ -102,17 +98,47 @@ def render(parts, view="face", size=448, highlight=None, labels=None, frame_part
         edge_c[: H - dy, : W - dx] |= (~e) & (a >= 0) & ((na * nb).sum(-1) < 0.75)
     img[edge_c] = (img[edge_c] * 0.72).astype(np.uint8)
     img[edge_p] = (img[edge_p] * 0.35).astype(np.uint8)
-    if ruler:
+    return img, pid
+
+
+def auto_frame(verts, f, d, r, W, H, margin=10):
+    pu, pv = verts @ r, verts @ d
+    cu, cv_ = (pu.min() + pu.max()) / 2, (pv.min() + pv.max()) / 2
+    s = (min(W, H) - 2 * margin) / max(pu.max() - pu.min(), pv.max() - pv.min(), 20)
+    return s, cu, cv_
+
+
+def render(parts, view="face", size=448, highlight=None, labels=None, frame_parts=None, ruler=True, title=None,
+           camera=None, frame=None, return_pid=False):
+    """Image BGR d'une vue (nommée, ou camera={az, el}). highlight : ids mis en valeur (les autres pâlis) ; labels : ids
+    dont on écrit le numéro (True = toutes les pièces assez visibles) ; frame_parts : pièces qui fixent le cadrage ;
+    frame = {s, cu, cv, W, H} : cadrage imposé (superposition à une image)."""
+    if camera is not None:
+        v = None
+        f, d, r = camera_basis(camera["az"], camera["el"])
+    else:
+        v, f, d, r = _basis(view)
+    W, H = (frame["W"], frame["H"]) if frame else (size, size)
+    sc = _scene(parts)
+    fr = _scene(frame_parts) if frame_parts else sc
+    if sc is None or fr is None:
+        img = np.full((H, W, 3), 255, np.uint8)
+        cv2.putText(img, "(aucune piece)", (20, H // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (90, 90, 90), 1, cv2.LINE_AA)
+        return (img, [], -np.ones((H, W), int)) if return_pid else (img, [])
+    if frame:
+        s, cu, cv_ = frame["s"], frame["cu"], frame["cv"]
+    else:
+        s, cu, cv_ = auto_frame(fr[0].reshape(-1, 3), f, d, r, W, H, 34 if ruler else 10)
+    img, pid = rasterize(sc, parts, f, d, r, W, H, s, cu, cv_, highlight)
+    if ruler and v is not None:
         _rulers(img, v, r, d, cu, cv_, s, fr[0].reshape(-1, 3))
-    visible = []
-    for i in np.unique(pid[pid >= 0]):
-        visible.append(parts[i]["id"])
+    visible = [parts[i]["id"] for i in np.unique(pid[pid >= 0])]
     if labels:
         want = set(visible) if labels is True else set(labels)
         _labels(img, pid, parts, want)
     if title:
         cv2.putText(img, title, (6, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (40, 40, 40), 1, cv2.LINE_AA)
-    return img, visible
+    return (img, visible, pid) if return_pid else (img, visible)
 
 
 def _labels(img, pid, parts, want):

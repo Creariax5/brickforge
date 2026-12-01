@@ -81,13 +81,22 @@ class Model:
         if (SANDBOX / f"{name}.json").exists() and not (d / "model.json").exists() and not overwrite:
             raise ValueError(f"le bac à sable a déjà une création « {name} » : choisis un autre nom, ou ouvre-la avec "
                              f"model_open('sandbox:{name}')")
+        keep_images, keep_cams = {}, {}
+        if (d / "model.json").exists() and overwrite:
+            # on repart de zéro (versions, journal) mais on garde les images de référence et leurs caméras
+            import shutil
+            old = json.loads((d / "model.json").read_text())
+            keep_images, keep_cams = old.get("images", {}), old.get("cameras", {})
+            shutil.rmtree(d / "versions", ignore_errors=True)
+            (d / "journal.jsonl").unlink(missing_ok=True)
         n = 0
         for p in parts:
             p.setdefault("id", f"p{n + 1}")
             n += 1
         nxt = 1 + max([int(p["id"][1:]) for p in parts if re.fullmatch(r"p\d+", p["id"])] or [0])
         state = {"name": name, "created": datetime.now().isoformat(timespec="seconds"), "version": 0, "parts": [],
-                 "next_id": nxt, "marks": {}, "images": {}, "problems": {"floating": [], "collisions": []},
+                 "next_id": nxt, "marks": {}, "images": keep_images, "cameras": keep_cams,
+                 "problems": {"floating": [], "collisions": []},
                  "sandbox_seen": None}
         _write(d / "model.json", state)
         m = cls(name)
