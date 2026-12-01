@@ -387,3 +387,48 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
             break
     out.sort(key=lambda c: (not c["ok"], -len({l[0] for l in c["links"]}), not c["upright"], -len(c["links"])))
     return out
+
+
+# -------------------------------------------------------------------- caler une pose sur la liaison la plus proche
+
+def snap_pose(scene: Scene, part: str, color: int, R, t, max_shift: float = 12.0):
+    """La pose (R, t) demandée, déplacée de la plus petite translation (≤ max_shift LDU, orientation inchangée) qui la
+    relie à au moins une pièce sans collision. Si la pose demandée est déjà reliée et sans collision, elle est gardée.
+    Renvoie (t, décalage en LDU, liaisons) ou None si rien ne convient."""
+    R = np.asarray(R, float)
+    t = np.asarray(t, float)
+
+    def evaluate(tt):
+        cand = {"part": part, "color": color, "m": geom.m_of(R, tt)}
+        box = _bbox_world(cand)
+        near = scene.near(box)
+        links = scene.links_with(cand, near)
+        linked = {l[0] for l in links}
+        for i in near:
+            if clash(cand, scene.parts[i], i in linked):
+                return None
+        ground = abs(box[1][1]) < 1.0
+        return links if (links or ground) else None
+
+    base = evaluate(t)
+    if base is not None:
+        return t, np.zeros(3), base
+    mine = [(R @ s["pos"] + t, R @ s["axis"], s) for s in named_snaps(part)]
+    if not mine:
+        return None
+    box = _bbox_world({"part": part, "m": geom.m_of(R, t)})
+    deltas = {}
+    for i in scene.near((box[0] - max_shift, box[1] + max_shift), margin=0):
+        for _, pos, ax, raw in scene.wsnaps(scene.parts[i]):
+            for mp, ma, s in mine:
+                if s["g"] == raw["g"] or abs(float(ma @ ax)) < 0.9:
+                    continue
+                d = pos - mp
+                n = float(np.linalg.norm(d))
+                if n <= max_shift:
+                    deltas[tuple(np.round(d, 2))] = n
+    for d, _ in sorted(deltas.items(), key=lambda kv: kv[1]):
+        links = evaluate(t + np.array(d))
+        if links:
+            return t + np.array(d), np.array(d), links
+    return None

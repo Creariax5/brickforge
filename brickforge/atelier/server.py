@@ -42,8 +42,36 @@ SÉLECTION (paramètre select) : {"ids": "p3,p7,p10-p14"}, {"group": "cheveux"},
 mcp = MCPServer("brickforge-atelier", instructions=INSTRUCTIONS)
 
 
+def _compact(d):
+    """Réponses courtes : le contrôle tient en une ligne quand tout est vert, les accroches sont résumées par pièce."""
+    if not isinstance(d, dict):
+        return d
+    d = dict(d)
+    c = d.get("contrôle")
+    if isinstance(c, dict):
+        c = {k: v for k, v in c.items() if k != "durée_s"}
+        if not c.get("volent") and not c.get("collisions"):
+            d.pop("contrôle")
+        else:
+            nv = c.get("nouveaux_problèmes", {})
+            if not nv.get("volent") and not nv.get("collisions"):
+                c.pop("nouveaux_problèmes", None)
+            d["contrôle"] = c
+    acc = d.get("accroches")
+    if isinstance(acc, dict):
+        d["accroches"] = {pid: len(v) for pid, v in acc.items()}
+    pc = d.get("pièce")
+    if isinstance(pc, dict):
+        d["pièce"] = {k: v for k, v in pc.items() if k not in ("nom",)}
+    for k in ("au_sol", "choisie"):
+        if d.get(k) in (False, 0):
+            d.pop(k, None)
+    return d
+
+
 def _out(d: dict) -> list:
     """Réponse : JSON compact, plus l'image si l'outil en a produit une."""
+    d = _compact(d)
     img = d.get("image")
     text = json.dumps(d, ensure_ascii=False, separators=(",", ":"), default=str)
     if img:
@@ -179,11 +207,13 @@ def color_find(query: str, part: str | None = None) -> list:
 
 @tool
 def place(part: str, color: str | int, x: float, z: float, k: float, haut: str = "haut", avant: str = "avant",
-          group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> list:
+          group: str | None = None, note: str | None = None, dry_run: bool = False, snap: bool = True,
+          model: str | None = None) -> list:
     """Pose une pièce par coordonnées : le coin (x min, z min) de son corps en (x, z), son dessous à la hauteur k
     (tenons non compris). haut / avant : orientation (haut, bas, avant, arrière, gauche, droite). Renvoie la pièce, à quoi
-    elle s'accroche, et le contrôle. Pour une pièce qui doit tenir sur une autre, attach est plus sûr."""
-    return _out(T.place(part, color, x, z, k, haut, avant, group, note, dry_run, model))
+    elle s'accroche, et le contrôle. snap=true (défaut) : si la pose ne tient à rien ou traverse une pièce, elle est
+    calée sur la liaison valide la plus proche (orientation gardée, décalage indiqué) ; plus besoin de viser au LDU."""
+    return _out(T.place(part, color, x, z, k, haut, avant, group, note, dry_run, model, snap))
 
 
 @tool
@@ -209,12 +239,14 @@ def attach_options(part: str, to: str, color: str | int = 71, my_snap: str | Non
 
 @tool
 def free_snaps(select: dict | str | None = None, kind: str | None = None, direction: str | None = None,
-               accessible: bool = True, outside: bool | None = None, limit: int = 60, model: str | None = None) -> list:
+               accessible: bool = True, outside: bool | None = None, at: dict | None = None, radius: float = 0.6,
+               limit: int = 60, model: str | None = None) -> list:
     """Points d'accroche libres des pièces sélectionnées (toutes par défaut) : nom (« p17.M3 »), type (tenon, creux,
     clip, barre), direction vers laquelle il s'ouvre, position (x, z, k). accessible=true : seulement ceux devant
     lesquels il n'y a ni matière ni table. « dehors » : le point est visible de l'extérieur (sinon il est dans un creux du
-    modèle) ; outside=true pour ne garder que ceux-là. Filtre par kind et direction (ex. les tenons tournés vers l'avant)."""
-    return _out(T.free_snaps(select, kind, direction, accessible, outside, limit, model))
+    modèle) ; outside=true pour ne garder que ceux-là. Filtre par kind et direction (ex. les tenons tournés vers l'avant).
+    at = {x, z, k} : les points près de cette position (rayon en tenons), du plus proche au plus loin."""
+    return _out(T.free_snaps(select, kind, direction, accessible, outside, limit, model, at, radius))
 
 
 # ------------------------------------------------------------------ modifier
@@ -224,6 +256,14 @@ def move(select: dict | str, dx: float = 0, dz: float = 0, dk: float = 0, dry_ru
          model: str | None = None) -> list:
     """Déplace des pièces de (dx, dz) tenons et dk plates."""
     return _out(T.move(select, dx, dz, dk, dry_run, model))
+
+
+@tool
+def copy(select: dict | str, dx: float = 0, dz: float = 0, dk: float = 0, count: int = 1, group: str | None = None,
+         dry_run: bool = False, model: str | None = None) -> list:
+    """Copie des pièces count fois, chaque copie décalée de (dx, dz) tenons et dk plates de la précédente (rangée de
+    briques, jambes, rangs de tuiles). Un seul contrôle à la fin."""
+    return _out(T.copy(select, dx, dz, dk, count, group, dry_run, model))
 
 
 @tool

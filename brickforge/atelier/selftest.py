@@ -87,6 +87,17 @@ def main():
         assert T.check()["résumé"].startswith("contrôle complet vert")
         r = T.compare_volume(f"atelier:{NAME}")
         assert r["volume_commun"] == 1.0, r
+        # ---- calage automatique, copie en série, point par position
+        T.model_new(NAME, overwrite=True)
+        r = T.place("3001", "rouge", -2.5, -1, 1)                  # visée à ½ tenon près
+        assert r.get("calée") and abs(r["calée"]["dx"]) == 0.5 and r["accroches"], r
+        r = T.place("3005", "jaune", -3, -3, 1)
+        r = T.copy({"ids": r["pièce"]["id"]}, dx=2, count=2)
+        assert r["copies"] == 2 and not r["contrôle"]["volent"] and not r["contrôle"]["collisions"], r
+        pts = T.free_snaps(at={"x": 2.5, "z": 2.5, "k": 1}, radius=0.2)["points"]
+        assert len(pts) == 1 and pts[0]["at"] == {"x": 2.5, "z": 2.5, "k": 1}, pts
+        r = T.place("3005", "bleu", 2, 2, 1.4)                     # visée à ½ plate près : calée sur le tenon
+        assert r.get("calée") and r["accroches"], r
         print("auto-test de l'Atelier : tout est bon")
     finally:
         shutil.rmtree(BASE / NAME, ignore_errors=True)

@@ -406,16 +406,27 @@ def _finish_add(m: Model, p: dict, action: str, params: dict, dry_run: bool, ext
 
 
 def place(part: str, color, x: float, z: float, k: float, haut: str = "haut", avant: str = "avant",
-          group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None) -> dict:
-    """Pose une pièce sur la grille : coin (x min, z min) de son corps en (x, z), dessous à la hauteur k."""
+          group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None,
+          snap: bool = True) -> dict:
+    """Pose une pièce sur la grille : coin (x min, z min) de son corps en (x, z), dessous à la hauteur k.
+    snap=true : si la pose ne tient à rien (ou traverse une pièce), elle est calée sur la liaison valide la plus proche
+    (translation d'au plus ½ tenon environ, orientation inchangée) ; le décalage appliqué est indiqué."""
     m = _current(model)
     m.guard()
     R = geom.orient(haut, avant)
     t = geom.pose_at(str(part), float(x), float(z), float(k), R)
+    extra = None
+    if snap:
+        r = engine.snap_pose(m.scene(), str(part), colors.resolve(color), R, t)
+        if r is not None and np.abs(r[1]).max() > 0.01:
+            t = r[0]
+            extra = {"calée": {"dx": geom.r2(r[1][0] / 20), "dz": geom.r2(r[1][2] / 20), "dk": geom.r2(-r[1][1] / 8)}}
+        elif r is None:
+            extra = {"calage": "aucune liaison valide à moins d'½ tenon : pièce posée telle quelle"}
     p = _new_piece(m, part, color, R, t, group, note)
     params = {"part": str(part), "color": p["color"], "x": x, "z": z, "k": k, "haut": haut, "avant": avant,
-              "group": group, "note": note}
-    return _finish_add(m, p, "place", params, dry_run)
+              "group": group, "note": note, "snap": snap}
+    return _finish_add(m, p, "place", params, dry_run, extra)
 
 
 def _option_desc(c, part):
@@ -506,7 +517,8 @@ def _occupant(sc: engine.Scene, to: str) -> str | None:
 
 
 def free_snaps(select=None, kind: str | None = None, direction: str | None = None, accessible: bool = True,
-               outside: bool | None = None, limit: int = 60, model: str | None = None) -> dict:
+               outside: bool | None = None, limit: int = 60, model: str | None = None, at: dict | None = None,
+               radius: float = 0.6) -> dict:
     """Points d'accroche libres (personne n'y est accroché), sur les pièces sélectionnées (toutes par défaut).
     kind : tenon, creux, clip, barre ; direction : haut, bas, avant, arrière, gauche, droite ; accessible : seulement
     ceux devant lesquels il n'y a pas de matière."""
@@ -523,7 +535,12 @@ def free_snaps(select=None, kind: str | None = None, direction: str | None = Non
         fs = [f for f in fs if f["dir"] == dn]
     if outside is not None:
         fs = [f for f in fs if f["dehors"] == bool(outside)]
-    fs.sort(key=lambda f: (-f["at"]["k"], f["at"]["z"], f["at"]["x"]))
+    if at:                                              # points près d'une position {x, z, k} (tenons, plates)
+        def dist(f):
+            return np.sqrt(sum(((f["at"][a] - at[a]) * (1 if a != "k" else 0.4)) ** 2 for a in ("x", "z", "k") if a in at))
+        fs = sorted([f for f in fs if dist(f) <= radius], key=dist)
+    else:
+        fs.sort(key=lambda f: (-f["at"]["k"], f["at"]["z"], f["at"]["x"]))
     return {"points": fs[:limit], "total": len(fs)}
 
 
@@ -555,6 +572,33 @@ def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = Fa
         p["m"] = geom.m_of(geom.Rt(p["m"])[0], np.array(p["m"][:3]) + d)
         return p
     return _apply(m, ids, fn, "move", {"select": select, "dx": dx, "dz": dz, "dk": dk}, dry_run)
+
+
+def copy(select, dx: float = 0, dz: float = 0, dk: float = 0, count: int = 1, group: str | None = None,
+         dry_run: bool = False, model: str | None = None) -> dict:
+    """Copie des pièces `count` fois, chaque copie décalée de (dx, dz) tenons et dk plates de la précédente (une rangée de
+    briques, des jambes, des rangs de tuiles). Un seul contrôle à la fin."""
+    m = _current(model)
+    m.guard()
+    ids = select_ids(m.parts, select)
+    src = [p for p in m.parts if p["id"] in ids]
+    new = []
+    for n in range(1, int(count) + 1):
+        d = np.array([dx * 20 * n, -dk * 8 * n, dz * 20 * n])
+        for p in src:
+            R, t = geom.Rt(p["m"])
+            q = {**p, "id": m.new_id(), "m": geom.m_of(R, t + d)}
+            if group:
+                q["group"] = group
+            new.append(q)
+    info = {"copies": len(new), "ids": f"{new[0]['id']} à {new[-1]['id']}" if new else ""}
+    if dry_run:
+        r = engine.Scene(m.parts + new).check(touched=[q["id"] for q in new])
+        info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
+        return info
+    res = m.commit("copy", {"select": select, "dx": dx, "dz": dz, "dk": dk, "count": count}, m.parts + new,
+                   touched=[q["id"] for q in new])
+    return _scene_result(m, res, info)
 
 
 def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = None, dry_run: bool = False,
