@@ -9,4 +9,4 @@ Lire et suivre `CONTRIBUTING.md`, qui contient les règles du dépôt. En résum
 - Calculs longs en tâche de fond ou sur la machine distante, sans bloquer la conversation.
 - Les méthodes doivent rester universelles : objectif 1 BrickHeadz, objectif 2 n'importe quel objet.
 - Jamais de poussée sur `main` : une branche `prenom/sujet`, une pull request, une relecture pour le code.
-- Le calibrage en ligne (calibrage.claudeforge.app) se déploie depuis `main` ; les votes ne se suppriment pas.
+- Fusionner sur `main` déploie automatiquement le calibrage en ligne (calibrage.claudeforge.app) ; les votes ne se suppriment pas.
