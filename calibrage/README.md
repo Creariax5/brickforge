@@ -118,13 +118,21 @@ Sans `CALIBRAGE_GOOGLE_CLIENT_ID`, rien ne change : mode local avec pseudo (c'es
 Les droits sont relus à chaque requête : retirer une adresse coupe l'accès tout de suite (après redémarrage du conteneur).
 Les scripts passent par la clé `CALIBRAGE_ADMIN` (en-tête `X-Cle-Admin`).
 
-**Déployer** (depuis `main` seulement) :
+**Déploiement automatique.** Chaque fusion sur `main` part en ligne en moins d'une minute : sur le serveur, une tâche cron
+lance `deploy/calibrage/auto-deploy.sh` chaque minute. Si `main` a avancé, le script met à jour la copie de production
+(`/home/deploy/brickforge-prod`, à ne pas modifier à la main) et reconstruit le conteneur. Si la construction échoue,
+l'ancien conteneur reste en ligne et ce commit n'est pas réessayé : il faut corriger par une nouvelle PR.
+Journal : `/home/deploy/brickforge-deploy.log`.
+
+Installation (une fois, sur le serveur) :
 ```
-cd deploy/calibrage
-cp .env.example .env && chmod 600 .env     # la première fois ; remplir
-docker compose up -d --build                # aussi après chaque modification des droits
-docker logs -f calibrage-app
+git clone https://github.com/Creariax5/brickforge.git /home/deploy/brickforge-prod
+cd /home/deploy/brickforge-prod/deploy/calibrage
+cp .env.example .env && chmod 600 .env      # remplir
+docker compose up -d --build
+( crontab -l; echo '* * * * * /home/deploy/brickforge-prod/deploy/calibrage/auto-deploy.sh' ) | crontab -
 ```
+Après une modification des droits dans `.env` : `docker compose up -d` dans ce même dossier.
 Dans la console Google, le client OAuth doit autoriser l'URI `https://calibrage.claudeforge.app/auth/google/callback`.
 
 **Données** : `/home/deploy/brickforge-data/calibrage/` sur le serveur (`calibrage.sqlite` + `images/`), hors dépôt.

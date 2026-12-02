@@ -81,8 +81,10 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
 - **Calibrage du juge** : https://calibrage.claudeforge.app, déployé depuis `main` avec `deploy/calibrage/` (voir `calibrage/README.md`).
 - **Connexion Google**, le même client OAuth que nos autres apps. Trois rôles : testeur (juger), lecteur (résultats et export, l'équipe IA),
   admin. Pour donner un accès : demander à Florian, qui ajoute l'adresse dans `deploy/calibrage/.env` sur le serveur.
-- **Seul un admin déploie.** Pas de modification à la main dans le conteneur ni dans le code du serveur : on passe par une PR, puis
-  `docker compose up -d --build`.
+- **Fusionner sur `main`, c'est déployer** : le serveur met le calibrage à jour tout seul dans la minute
+  (journal : `/home/deploy/brickforge-deploy.log`). Donc on ne fusionne qu'une PR relue et testée.
+- Pas de modification à la main dans le conteneur ni dans la copie de production (`/home/deploy/brickforge-prod`) :
+  tout passe par une PR.
 - **Les votes sont des données de recherche.** On ne les supprime pas et on ne les modifie pas à la main. Un modèle à retirer est
   désactivé (`calibrage.ajouter --desactiver`) : ses votes restent.
 - **Résultats** : `/stats` pour regarder, l'export JSON pour calculer. Une conclusion tirée des votes devient une note du cahier,
