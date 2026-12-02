@@ -5,6 +5,7 @@ data/
 *.pyc
 .env
 .env.*
+!.env.example
 *.pt
 *.pth
 *.safetensors

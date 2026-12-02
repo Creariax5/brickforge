@@ -3,3 +3,7 @@ numpy
 scipy
 rembg[cpu]
 mcp>=2.3
+fastapi
+uvicorn
+trimesh
+numba

@@ -1,0 +1,4 @@
+# Propre à deploy/calibrage/Dockerfile (BuildKit) : seul calibrage/ part au build.
+*
+!calibrage/
+calibrage/__pycache__/

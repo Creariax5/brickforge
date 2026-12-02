@@ -4,15 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calibrage — Brick Forge</title>
-<link rel="stylesheet" href="static/style.css">
+<link rel="stylesheet" href="static/style.css?v=2">
 </head>
 <body>
 <header>
   <strong>Brick Forge · calibrage</strong>
   <span id="moi"></span>
   <button id="changer" class="lien" hidden>changer de personne</button>
-  <a href="stats">résultats</a>
+  <a href="stats" id="lien-stats">résultats</a>
 </header>
+
+<section id="connexion" hidden>
+  <h1>Aide-nous à juger des modèles LEGO</h1>
+  <p>On te montre deux modèles côte à côte et une question. Choisis celui qui y répond le mieux.
+     Il n'y a pas de bonne réponse : c'est ton avis qui compte. Va vite, au premier coup d'œil.</p>
+  <p>Fais-en autant que tu veux : 20, 200 ou 2000. Ta progression suit ton compte, sur tous tes appareils.</p>
+  <p class="actions"><a class="bouton" href="auth/google">Se connecter avec Google</a></p>
+  <p class="petit">On garde ton prénom et tes choix. Ton adresse sert seulement à te reconnaître : elle n'apparaît ni dans les résultats ni dans les exports.</p>
+</section>
 
 <section id="inscription" hidden>
   <h1>Aide-nous à juger des modèles LEGO</h1>
@@ -49,6 +58,6 @@
 </section>
 
 <p id="erreur" hidden></p>
-<script src="static/app.js"></script>
+<script src="static/app.js?v=2"></script>
 </body>
 </html>

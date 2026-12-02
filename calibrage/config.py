@@ -11,6 +11,23 @@ IMAGES = DOSSIER / "images"
 # Clé d'administration (ajout d'éléments, votes du juge IA, export). Vide = admin refusé.
 CLE_ADMIN = os.environ.get("CALIBRAGE_ADMIN", "")
 
+
+def _liste(nom):
+    return [x.strip().lower() for x in os.environ.get(nom, "").split(",") if x.strip()]
+
+
+# Connexion Google (le même client OAuth que nos autres apps). Sans CALIBRAGE_GOOGLE_CLIENT_ID, pas de connexion :
+# mode local avec un simple pseudo (Brick Forge Lab, tests).
+# Variables préfixées CALIBRAGE_ pour ne pas hériter de celles d'une autre app sur la même machine.
+GOOGLE_CLIENT_ID = os.environ.get("CALIBRAGE_GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("CALIBRAGE_GOOGLE_CLIENT_SECRET", "")
+URL_PUBLIQUE = os.environ.get("CALIBRAGE_URL", "").rstrip("/")   # ex. https://calibrage.claudeforge.app
+SECRET_SESSION = os.environ.get("CALIBRAGE_SECRET_SESSION", "")   # openssl rand -base64 32
+# Qui a le droit de quoi : emails ou domaines (« @exemple.fr »), séparés par des virgules. « * » = tout compte Google.
+TESTEURS = _liste("CALIBRAGE_TESTEURS")   # juger des paires
+LECTEURS = _liste("CALIBRAGE_LECTEURS")   # voir les résultats et exporter les votes (équipe IA)
+ADMINS = _liste("CALIBRAGE_ADMINS")       # tout, y compris ajouter des modèles depuis la page
+
 # Les questions posées. « paires » dit quelles paires sont permises.
 QUESTIONS = {
     "beaute": {
