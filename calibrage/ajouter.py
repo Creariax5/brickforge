@@ -16,15 +16,14 @@ import argparse
 import json
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 from . import config, db
 
 TAILLE = 600
 
 
 def normaliser(src: Path, dst: Path, masque_haut_gauche=True):
+    import cv2  # importés ici : --desactiver doit marcher sur le serveur, qui n'a pas OpenCV
+    import numpy as np
     img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
     if img is None:
         raise ValueError(f"image illisible : {src}")
@@ -49,6 +48,19 @@ def normaliser(src: Path, dst: Path, masque_haut_gauche=True):
     cv2.imwrite(str(dst), cv2.resize(carre, (TAILLE, TAILLE), interpolation=cv2.INTER_AREA))
 
 
+DIFF_MIN = 0.005  # une version abîmée doit changer au moins 0,5 % des pixels, sinon le contrôle « or » ne mesure rien
+
+
+def difference(a: Path, b: Path):
+    """Part des pixels qui changent visiblement entre deux images normalisées (None si l'une manque)."""
+    import cv2
+    import numpy as np
+    ia, ib = cv2.imread(str(a)), cv2.imread(str(b))
+    if ia is None or ib is None or ia.shape != ib.shape:
+        return None
+    return float((np.abs(ia.astype(int) - ib.astype(int)).sum(axis=2) > 60).mean())
+
+
 def ajouter(manifeste: Path):
     items = json.loads(Path(manifeste).read_text())
     base = Path(manifeste).parent
@@ -59,6 +71,12 @@ def ajouter(manifeste: Path):
                 src = base / src
             nom = f"{it['id']}.png"
             normaliser(src, config.IMAGES / nom)
+            if it["type"] == "abime" and it.get("parent"):
+                d = difference(config.IMAGES / nom, config.IMAGES / f"{it['parent']}.png")
+                if d is not None and d < DIFF_MIN:
+                    print(f"refusé {it['id']} : seulement {d:.2%} de pixels différents de {it['parent']} (dégât invisible)")
+                    (config.IMAGES / nom).unlink()
+                    continue
             db.ajouter_element(con, it["id"], nom, it["type"], it.get("sujet"), it.get("parent"), it.get("meta"))
             print("ajouté", it["id"])
 
