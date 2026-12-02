@@ -107,7 +107,8 @@ Une première version des sourcils en tuiles 1 × 2 formait un bandeau continu, 
 
 - La toque fait 6 × 6 tenons sur une tête de 4 × 4, et 8 plates de haut sur une tête de 10 : elle écrase le personnage.
 - Le test à l'aveugle ne mesure que la reconnaissance, pas la beauté. Il a récompensé cette toque, et Florian l'a jugée laide.
-- **Règle retenue** : on exagère un trait, mais il déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête. Par exemple, pour le chef : une toque de 4 × 4 ou 5 × 5, avec 4 dômes et pas 9.
+- **Ce n'est pas de la caricature.** Florian corrige le point de départ de cette note : une BrickHeadz n'est pas une caricature, qui déforme pour faire rire. C'est une **stylisation** : on simplifie le sujet dans le style du gabarit, on choisit ses traits signature et on les traduit fidèlement en pièces. Le regard du caricaturiste reste utile pour **choisir** les traits, mais pas pour les **grossir**.
+- **Règle retenue** : on met un trait en valeur, mais il déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête. Par exemple, pour le chef : une toque de 4 × 4 ou 5 × 5, avec 4 dômes et pas 9.
 
 ## Ce qui ne marche pas encore
 - **Outil** : la poignée des accessoires de minifig n'est pas une barre dans l'Atelier, donc les vraies mains à clip ne marchent pas.

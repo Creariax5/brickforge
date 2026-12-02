@@ -6,8 +6,8 @@ Ce qu'un créateur LEGO se demande avant de construire. À remplir pour chaque s
 - **Traits signature**, classés de 1 à 5 : ce qu'on dessinerait en trois coups de crayon.
 - **Test de la silhouette** : en ombre noire, qu'est-ce qui reste reconnaissable ?
 - **Test des 3 couleurs** : les trois couleurs qui suffisent à le nommer.
-- **Écart à la norme** (le regard du caricaturiste) : qu'est-ce qui est plus grand, plus petit, plus long que la normale ? On l'exagère.
-- **Juste milieu** : on exagère sans casser les proportions du gabarit. Un trait exagéré déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête (la toque 6 × 6 du chef de la note 23 était trop grosse).
+- **Stylisation, pas caricature** : une BrickHeadz ne déforme pas le sujet. Elle le simplifie dans un style maison (le gabarit) et garde ses traits signature, clairs et fidèles. On se demande ce qui s'écarte du gabarit, et on le montre nettement, sans le grossir.
+- **Juste milieu** : on ne casse jamais les proportions du gabarit. Un trait mis en valeur déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête (la toque 6 × 6 du chef de la note 23 était trop grosse).
 - **Ce qu'on laisse tomber**, écrit noir sur blanc. Un trait absent de la fiche n'est pas construit.
 - **Pièges** : un attribut d'un autre sujet (cape héritée), une couleur voisine qui change de personnage.
 
