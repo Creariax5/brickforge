@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 // ?jeton=… dans l'adresse : reprendre sa progression sur un autre appareil (lien donné dans les résultats perso)
 const jetonUrl = new URLSearchParams(location.search).get('jeton');
-if (jetonUrl) { localStorage.setItem('calibrage_jeton', jetonUrl); history.replaceState(null, '', '/'); }
+if (jetonUrl) { localStorage.setItem('calibrage_jeton', jetonUrl); history.replaceState(null, '', location.pathname); }
 let jeton = localStorage.getItem('calibrage_jeton');
 let paire = null, debut = 0, occupe = false;
 
@@ -36,7 +36,7 @@ async function choisir(choix) {
   occupe = true;
   if (choix !== 'egal') $(choix === 'a' ? '#ca' : '#cb').classList.add('choisi');
   try {
-    afficher(await api('/api/vote', { jeton, choix, a: paire.a.id, b: paire.b.id, temps_ms: Math.round(performance.now() - debut) }));
+    afficher(await api('api/vote', { jeton, choix, a: paire.a.id, b: paire.b.id, temps_ms: Math.round(performance.now() - debut) }));
   } catch (e) { occupe = false; erreur(e.message); }
 }
 
@@ -49,13 +49,13 @@ document.addEventListener('keydown', (e) => {
 $('#f-inscription').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    jeton = (await api('/api/calibreur', { pseudo: $('#pseudo').value })).jeton;
+    jeton = (await api('api/calibreur', { pseudo: $('#pseudo').value })).jeton;
     localStorage.setItem('calibrage_jeton', jeton);
-    afficher(await api('/api/suivante?jeton=' + encodeURIComponent(jeton)));
+    afficher(await api('api/suivante?jeton=' + encodeURIComponent(jeton)));
   } catch (err) { erreur(err.message); }
 });
 
 (async () => {
   if (!jeton) { montrer('inscription'); return; }
-  try { afficher(await api('/api/suivante?jeton=' + encodeURIComponent(jeton))); } catch (e) { if (e.message !== 'réinscription') erreur(e.message); }
+  try { afficher(await api('api/suivante?jeton=' + encodeURIComponent(jeton))); } catch (e) { if (e.message !== 'réinscription') erreur(e.message); }
 })();

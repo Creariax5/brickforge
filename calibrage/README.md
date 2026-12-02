@@ -9,6 +9,10 @@ Origine : la note 24 a montré que le juge à l'aveugle note presque pareil une 
 l'officielle. Voir `research/notes/25-calibrage-du-juge.md`.
 
 ## Lancer en local
+**Depuis Brick Forge Lab** : entrée « Calibrage du juge » dans la navigation (`#/calibrage`). Le Lab sert la même
+application sous `/calibrage/`, avec la même base.
+
+Seule, par exemple sur un serveur en ligne :
 ```
 .venv/bin/python -m calibrage.server            # http://127.0.0.1:8100  (résultats : /stats)
 ```

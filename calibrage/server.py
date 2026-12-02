@@ -44,7 +44,7 @@ def _admin(cle):
 
 
 def _element_public(e):
-    return {"id": e["id"], "url": f"/img/{e['image']}"}
+    return {"id": e["id"], "url": f"img/{e['image']}"}
 
 
 def _servir(con, jeton):
@@ -143,7 +143,7 @@ def stats():
     for q, sc in r["scores"].items():
         classements[q] = sorted(
             [{"id": i, "score": round(s, 1), "incertitude": round(sd, 1), "comparaisons": n,
-              "type": els[i]["type"], "sujet": els[i]["sujet"], "url": f"/img/{els[i]['image']}"}
+              "type": els[i]["type"], "sujet": els[i]["sujet"], "url": f"img/{els[i]['image']}"}
              for i, (s, sd, n) in sc.items() if i in els],
             key=lambda x: -x["score"])
     # jamais les jetons en public : seulement les pseudos

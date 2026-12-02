@@ -992,6 +992,17 @@ app.include_router(train_fill_router)
 from app.sandbox_api import router as sandbox_router  # noqa: E402
 app.include_router(sandbox_router)
 
+# Calibrage du juge (calibrage/) : la même application, servie sous /calibrage/ dans le Lab.
+from calibrage.server import app as calibrage_app  # noqa: E402
+from fastapi.responses import RedirectResponse  # noqa: E402
+
+
+@app.get("/calibrage", include_in_schema=False)
+def calibrage_redirige():
+    return RedirectResponse("/calibrage/")
+
+
+app.mount("/calibrage", calibrage_app, name="calibrage")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.mount("/research", StaticFiles(directory=ROOT / "research"), name="research")
 (ROOT / "data" / "hunyuan").mkdir(parents=True, exist_ok=True)

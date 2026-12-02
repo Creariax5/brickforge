@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Résultats du calibrage — Brick Forge</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="static/style.css">
 </head>
 <body>
-<header><strong>Brick Forge · résultats du calibrage</strong><a href="/" style="margin-left:auto">juger des paires</a></header>
+<header><strong>Brick Forge · résultats du calibrage</strong><a href="./" style="margin-left:auto">juger des paires</a></header>
 <section>
   <p id="resume" class="petit"></p>
   <div class="grille">
@@ -20,7 +20,7 @@
 <script>
 const pc = (x) => x == null ? '—' : Math.round(100 * x) + ' %';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-fetch('/api/stats').then((r) => r.json()).then((s) => {
+fetch('api/stats').then((r) => r.json()).then((s) => {
   document.querySelector('#resume').textContent =
     s.votes + ' votes · ' + s.elements + ' modèles · accord entre humains ' + pc(s.inter_humains.accord) +
     ' (sur ' + s.inter_humains.paires_de_votes + ' paires de votes) · ' + s.paires_avec_majorite + ' paires avec une majorité nette';

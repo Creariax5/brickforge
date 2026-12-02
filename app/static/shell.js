@@ -6,6 +6,7 @@
 //   #/sujet/<nom>/<onglet>     un sujet : modele | comparer | vues | annoter | mesures | historique
 //   #/bac-a-sable              construire soi-même
 //   #/explorateur[/<num>]      vrais sets LEGO (Rebrickable + 3D OMR LDraw) : catalogue, inventaire, vue 3D, notice
+//   #/calibrage[/resultats]    calibrage du juge : comparer des modèles deux par deux (application calibrage/, servie sous /calibrage/)
 //
 // Ajouter une recherche : écrire research/notes/NN-titre.md (en-tête title/date/status/summary/cover/
 // metrics/live/subject). Elle apparaît dans la navigation et sur l'accueil, sans toucher au code.
@@ -38,6 +39,7 @@ window.renderNav = function renderNav() {
   $$('[data-nav="home"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "home")));
   $$('[data-nav="sandbox"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "sandbox")));
   $$('[data-nav="explorer"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "explorer")));
+  $$('[data-nav="calibrage"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "calibrage")));
   $("#navNotes").replaceChildren(...SH.notes.slice().reverse().map((n) =>
     h("a", { class: "navnote", href: `#/note/${n.id}`, "aria-current": String(r.kind === "note" && r.id === n.id) },
       h("i", { class: "dot " + (STATUS_CLASS[n.status] || "") }), h("span", {}, n.title))));
@@ -53,6 +55,7 @@ function parseRoute() {
   if (parts[0] === "sujet" && parts[1]) return { kind: "subject", subject: parts[1], tab: parts[2] || "modele" };
   if (parts[0] === "bac-a-sable") return { kind: "sandbox" };
   if (parts[0] === "explorateur") return { kind: "explorer", num: parts[1], file: parts[2] };
+  if (parts[0] === "calibrage") return { kind: "calibrage", vue: parts[1] === "resultats" ? "resultats" : "juger" };
   return { kind: "home" };
 }
 
@@ -67,12 +70,34 @@ async function route() {
     else if (r.kind === "note") await pageNote(r.id);
     else if (r.kind === "sandbox") await pageSandbox();
     else if (r.kind === "explorer") await pageExplorer(r.num, r.file);
+    else if (r.kind === "calibrage") pageCalibrage(r.vue);
     else await pageSubject(r.subject, r.tab);
   } catch (e) {
     $("#pageHead").replaceChildren(h("h1", {}, "Erreur"));
     showPanels(["page-home"]);
     $("#page-home").replaceChildren(h("div", { class: "notice" }, e.message));
   }
+}
+
+// ------------------------------------------------------------------ calibrage du juge
+
+function pageCalibrage(vue) {
+  S.tab = "calibrage";
+  const src = vue === "resultats" ? "/calibrage/stats" : "/calibrage/";
+  $("#pageHead").replaceChildren(
+    h("h1", {}, "Calibrage du juge"),
+    h("p", { class: "muted" }, "Compare des modèles deux par deux. Tes choix servent à vérifier le juge IA (note 25). Clavier : ← → ↓."),
+    h("div", { class: "calib-tabs" },
+      h("a", { class: "btn" + (vue === "juger" ? " on" : ""), href: "#/calibrage" }, "Juger des paires"),
+      h("a", { class: "btn" + (vue === "resultats" ? " on" : ""), href: "#/calibrage/resultats" }, "Résultats"),
+      h("a", { class: "btn ghost", href: src, target: "_blank", rel: "noopener" }, "Ouvrir dans un onglet ↗")));
+  showPanels(["page-calibrage"]);
+  const el = $("#page-calibrage");
+  const cur = el.querySelector("iframe");
+  if (cur && cur.dataset.src === src) return;
+  const f = h("iframe", { class: "calib-frame", src, title: "Calibrage du juge", "data-src": src });
+  f.addEventListener("load", () => { if (S.tab === "calibrage") f.focus(); });
+  el.replaceChildren(f);
 }
 
 // ------------------------------------------------------------------ accueil
