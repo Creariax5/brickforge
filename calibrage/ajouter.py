@@ -3,8 +3,9 @@
     .venv/bin/python -m calibrage.ajouter manifeste.json
     .venv/bin/python -m calibrage.ajouter --desactiver off-41624-1-0
 
-manifeste.json : liste de {id, fichier, type, sujet?, parent?, meta?}
+manifeste.json : liste de {id, fichier, type, sujet?, parent?, meta?, famille?}
   type   : officielle | notre | abime | autre
+  famille: brickheadz (défaut) | objets | … ; une paire ne réunit que des modèles de la même famille
   sujet  : nom affiché dans la question de ressemblance ; seuls les modèles de même sujet sont comparés
   parent : pour un « abime », l'id du modèle d'origine (sert aux contrôles « or »)
 
@@ -77,7 +78,7 @@ def ajouter(manifeste: Path):
                     print(f"refusé {it['id']} : seulement {d:.2%} de pixels différents de {it['parent']} (dégât invisible)")
                     (config.IMAGES / nom).unlink()
                     continue
-            db.ajouter_element(con, it["id"], nom, it["type"], it.get("sujet"), it.get("parent"), it.get("meta"))
+            db.ajouter_element(con, it["id"], nom, it["type"], it.get("sujet"), it.get("parent"), it.get("meta"), famille=it.get("famille"))
             print("ajouté", it["id"])
 
 

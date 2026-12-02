@@ -28,6 +28,12 @@ TESTEURS = _liste("CALIBRAGE_TESTEURS")   # juger des paires
 LECTEURS = _liste("CALIBRAGE_LECTEURS")   # voir les résultats et exporter les votes (équipe IA)
 ADMINS = _liste("CALIBRAGE_ADMINS")       # tout, y compris ajouter des modèles depuis la page
 
+# Vues : chaque modèle peut avoir plusieurs rendus. Les deux modèles d'une paire sont toujours montrés sous la MÊME vue,
+# tirée au sort parmi celles qu'ils ont tous les deux. La vue par défaut est l'image d'origine de l'élément.
+VUE_DEFAUT = "3/4"
+# Famille : on ne compare que des modèles de la même famille (une tortue contre une BrickHeadz n'a pas de sens).
+FAMILLE_DEFAUT = "brickheadz"
+
 # Les questions posées. « paires » dit quelles paires sont permises.
 QUESTIONS = {
     "beaute": {

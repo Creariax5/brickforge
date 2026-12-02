@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS votes (
 );
 CREATE INDEX IF NOT EXISTS votes_paire ON votes(question, a, b);
 CREATE INDEX IF NOT EXISTS votes_calibreur ON votes(calibreur);
+-- Autres rendus d'un élément (même modèle, autre angle ou autre style). La vue par défaut est elements.image.
+CREATE TABLE IF NOT EXISTS vues (
+    element     TEXT NOT NULL REFERENCES elements(id),
+    vue         TEXT NOT NULL,             -- ex. « face », « profil », « 3/4_dos »
+    image       TEXT NOT NULL,
+    PRIMARY KEY (element, vue)
+);
 -- Votes d'un juge automatique (IA), sur les mêmes paires, pour mesurer l'accord avec les humains.
 CREATE TABLE IF NOT EXISTS votes_juge (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,7 +71,15 @@ def connecter():
     if "email" not in {r["name"] for r in con.execute("PRAGMA table_info(calibreurs)")}:
         con.execute("ALTER TABLE calibreurs ADD COLUMN email TEXT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS calibreurs_email ON calibreurs(email) WHERE email IS NOT NULL")
+    # vues et familles : colonnes ajoutées après coup (les anciens votes ont vue NULL = vue par défaut)
+    _colonne(con, "elements", "famille", f"TEXT NOT NULL DEFAULT '{config.FAMILLE_DEFAUT}'")
+    _colonne(con, "votes", "vue", "TEXT")
     return con
+
+
+def _colonne(con, table, nom, decl):
+    if nom not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
+        con.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {decl}")
 
 
 @contextmanager
@@ -77,13 +92,27 @@ def session():
         con.close()
 
 
-def ajouter_element(con, id, image, type, sujet=None, parent=None, meta=None, actif=True):
+def ajouter_element(con, id, image, type, sujet=None, parent=None, meta=None, actif=True, famille=None):
     con.execute(
-        "INSERT INTO elements(id, image, type, sujet, parent, meta, actif, ajoute_le) VALUES (?,?,?,?,?,?,?,?) "
+        "INSERT INTO elements(id, image, type, sujet, parent, meta, actif, ajoute_le, famille) VALUES (?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(id) DO UPDATE SET image=excluded.image, type=excluded.type, sujet=excluded.sujet, "
-        "parent=excluded.parent, meta=excluded.meta, actif=excluded.actif",
-        (id, image, type, sujet, parent, json.dumps(meta or {}, ensure_ascii=False), int(actif), time.time()),
+        "parent=excluded.parent, meta=excluded.meta, actif=excluded.actif, famille=excluded.famille",
+        (id, image, type, sujet, parent, json.dumps(meta or {}, ensure_ascii=False), int(actif), time.time(),
+         famille or config.FAMILLE_DEFAUT),
     )
+
+
+def ajouter_vue(con, element, vue, image):
+    con.execute("INSERT INTO vues(element, vue, image) VALUES (?,?,?) ON CONFLICT(element, vue) DO UPDATE SET image=excluded.image",
+                (element, vue, image))
+
+
+def vues_par_element(con):
+    """{element: {vue: image}}, vue par défaut comprise."""
+    out = {r["id"]: {config.VUE_DEFAUT: r["image"]} for r in con.execute("SELECT id, image FROM elements")}
+    for r in con.execute("SELECT element, vue, image FROM vues"):
+        out.setdefault(r["element"], {})[r["vue"]] = r["image"]
+    return out
 
 
 def nouveau_calibreur(con, pseudo):
