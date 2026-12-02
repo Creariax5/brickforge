@@ -1,0 +1,61 @@
+// Page de calibrage : une paire, un choix, la suivante. Le jeton reste dans le navigateur.
+const $ = (s) => document.querySelector(s);
+// ?jeton=… dans l'adresse : reprendre sa progression sur un autre appareil (lien donné dans les résultats perso)
+const jetonUrl = new URLSearchParams(location.search).get('jeton');
+if (jetonUrl) { localStorage.setItem('calibrage_jeton', jetonUrl); history.replaceState(null, '', '/'); }
+let jeton = localStorage.getItem('calibrage_jeton');
+let paire = null, debut = 0, occupe = false;
+
+function montrer(id) { for (const s of ['inscription', 'jeu', 'fini']) $('#' + s).hidden = s !== id; }
+function erreur(m) { $('#erreur').textContent = m; $('#erreur').hidden = !m; }
+
+async function api(url, corps) {
+  const r = await fetch(url, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
+  if (r.status === 401) { localStorage.removeItem('calibrage_jeton'); jeton = null; montrer('inscription'); throw new Error('réinscription'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+function afficher(rep) {
+  erreur('');
+  $('#compteur').textContent = rep.votes + ' choix faits';
+  if (rep.pseudo) $('#moi').textContent = rep.pseudo;
+  paire = rep.paire;
+  if (!paire) { montrer('fini'); return; }
+  montrer('jeu');
+  $('#question').textContent = paire.texte;
+  // on attend que les deux images soient chargées avant de lancer le chrono
+  let n = 0; const pret = () => { if (++n === 2) { debut = performance.now(); occupe = false; } };
+  for (const [img, el] of [[$('#ia'), paire.a], [$('#ib'), paire.b]]) { img.onload = pret; img.onerror = pret; img.src = el.url; }
+  for (const c of document.querySelectorAll('.carte')) c.classList.remove('choisi');
+  // précharger rien de plus : la suivante arrive avec la réponse au vote
+}
+
+async function choisir(choix) {
+  if (!paire || occupe) return;
+  occupe = true;
+  if (choix !== 'egal') $(choix === 'a' ? '#ca' : '#cb').classList.add('choisi');
+  try {
+    afficher(await api('/api/vote', { jeton, choix, a: paire.a.id, b: paire.b.id, temps_ms: Math.round(performance.now() - debut) }));
+  } catch (e) { occupe = false; erreur(e.message); }
+}
+
+for (const b of document.querySelectorAll('[data-choix]')) b.addEventListener('click', () => choisir(b.dataset.choix));
+document.addEventListener('keydown', (e) => {
+  if ($('#jeu').hidden || e.target.tagName === 'INPUT') return;
+  const k = { ArrowLeft: 'a', '1': 'a', ArrowRight: 'b', '2': 'b', ArrowDown: 'egal', '0': 'egal' }[e.key];
+  if (k) { e.preventDefault(); choisir(k); }
+});
+$('#f-inscription').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    jeton = (await api('/api/calibreur', { pseudo: $('#pseudo').value })).jeton;
+    localStorage.setItem('calibrage_jeton', jeton);
+    afficher(await api('/api/suivante?jeton=' + encodeURIComponent(jeton)));
+  } catch (err) { erreur(err.message); }
+});
+
+(async () => {
+  if (!jeton) { montrer('inscription'); return; }
+  try { afficher(await api('/api/suivante?jeton=' + encodeURIComponent(jeton))); } catch (e) { if (e.message !== 'réinscription') erreur(e.message); }
+})();

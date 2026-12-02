@@ -1,0 +1,92 @@
+"""Base SQLite. Le schéma reste simple et portable (PostgreSQL plus tard si besoin)."""
+import json
+import secrets
+import sqlite3
+import time
+from contextlib import contextmanager
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS elements (
+    id          TEXT PRIMARY KEY,          -- identifiant stable, ex. « off-41624-1-0 »
+    image       TEXT NOT NULL,             -- nom du fichier dans IMAGES
+    type        TEXT NOT NULL,             -- officielle | notre | abime | autre
+    sujet       TEXT,                      -- ex. « Mickey Mouse » ; NULL = pas de question de ressemblance
+    parent      TEXT,                      -- pour un « abime » : l'élément d'origine
+    meta        TEXT NOT NULL DEFAULT '{}',-- JSON libre : modèle, version, note, vue…
+    actif       INTEGER NOT NULL DEFAULT 1,
+    ajoute_le   REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calibreurs (
+    id          TEXT PRIMARY KEY,          -- jeton anonyme gardé par le navigateur
+    pseudo      TEXT NOT NULL,
+    cree_le     REAL NOT NULL,
+    meta        TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS votes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    calibreur   TEXT NOT NULL REFERENCES calibreurs(id),
+    question    TEXT NOT NULL,
+    a           TEXT NOT NULL REFERENCES elements(id),  -- montré à gauche
+    b           TEXT NOT NULL REFERENCES elements(id),  -- montré à droite
+    choix       TEXT NOT NULL CHECK (choix IN ('a','b','egal')),
+    temps_ms    INTEGER,
+    controle    TEXT,                      -- NULL | repetition | or
+    trop_rapide INTEGER NOT NULL DEFAULT 0,
+    le          REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS votes_paire ON votes(question, a, b);
+CREATE INDEX IF NOT EXISTS votes_calibreur ON votes(calibreur);
+-- Votes d'un juge automatique (IA), sur les mêmes paires, pour mesurer l'accord avec les humains.
+CREATE TABLE IF NOT EXISTS votes_juge (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    juge        TEXT NOT NULL,             -- ex. « sonnet-5.5-aveugle-v1 »
+    question    TEXT NOT NULL,
+    a           TEXT NOT NULL,
+    b           TEXT NOT NULL,
+    choix       TEXT NOT NULL CHECK (choix IN ('a','b','egal')),
+    detail      TEXT,
+    le          REAL NOT NULL
+);
+"""
+
+
+def connecter():
+    config.DOSSIER.mkdir(parents=True, exist_ok=True)
+    config.IMAGES.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(config.BASE, timeout=10)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    con.executescript(SCHEMA)
+    return con
+
+
+@contextmanager
+def session():
+    con = connecter()
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+def ajouter_element(con, id, image, type, sujet=None, parent=None, meta=None, actif=True):
+    con.execute(
+        "INSERT INTO elements(id, image, type, sujet, parent, meta, actif, ajoute_le) VALUES (?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(id) DO UPDATE SET image=excluded.image, type=excluded.type, sujet=excluded.sujet, "
+        "parent=excluded.parent, meta=excluded.meta, actif=excluded.actif",
+        (id, image, type, sujet, parent, json.dumps(meta or {}, ensure_ascii=False), int(actif), time.time()),
+    )
+
+
+def nouveau_calibreur(con, pseudo):
+    jeton = secrets.token_urlsafe(18)
+    con.execute("INSERT INTO calibreurs(id, pseudo, cree_le) VALUES (?,?,?)", (jeton, pseudo.strip()[:40] or "anonyme", time.time()))
+    return jeton
+
+
+def elements_actifs(con):
+    return [dict(r) for r in con.execute("SELECT * FROM elements WHERE actif=1")]

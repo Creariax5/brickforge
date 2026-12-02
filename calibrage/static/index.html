@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibrage — Brick Forge</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>Brick Forge · calibrage</strong>
+  <span id="moi"></span>
+  <a href="/stats">résultats</a>
+</header>
+
+<section id="inscription" hidden>
+  <h1>Aide-nous à juger des modèles LEGO</h1>
+  <p>On te montre deux modèles côte à côte et une question. Choisis celui qui y répond le mieux.
+     Il n'y a pas de bonne réponse : c'est ton avis qui compte. Va vite, au premier coup d'œil.</p>
+  <p>Fais-en autant que tu veux : 20, 200 ou 2000. Tu peux revenir plus tard, ta progression reste sur ce navigateur.</p>
+  <p class="petit">On ne garde que ton pseudo et tes choix : aucune adresse, aucun compte.</p>
+  <form id="f-inscription">
+    <input id="pseudo" placeholder="ton pseudo" maxlength="40" required autofocus>
+    <button>Commencer</button>
+  </form>
+</section>
+
+<section id="jeu" hidden>
+  <h2 id="question"></h2>
+  <div id="paire">
+    <button class="carte" id="ca" data-choix="a"><img id="ia" alt="modèle de gauche"><span class="touche">← ou 1</span></button>
+    <button class="carte" id="cb" data-choix="b"><img id="ib" alt="modèle de droite"><span class="touche">→ ou 2</span></button>
+  </div>
+  <div class="actions">
+    <button id="egal" data-choix="egal">Pareil / je ne sais pas <span class="touche">↓ ou 0</span></button>
+  </div>
+  <p class="petit" id="compteur"></p>
+</section>
+
+<section id="fini" hidden>
+  <h2>Merci !</h2>
+  <p>Il n'y a plus de paire à te proposer pour l'instant. Reviens quand de nouveaux modèles seront ajoutés.</p>
+</section>
+
+<p id="erreur" hidden></p>
+<script src="/static/app.js"></script>
+</body>
+</html>
