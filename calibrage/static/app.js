@@ -6,12 +6,36 @@ if (jetonUrl) { localStorage.setItem('calibrage_jeton', jetonUrl); history.repla
 let jeton = localStorage.getItem('calibrage_jeton');
 let paire = null, debut = 0, occupe = false;
 
-function montrer(id) { for (const s of ['inscription', 'jeu', 'fini']) $('#' + s).hidden = s !== id; }
+// Plusieurs personnes peuvent noter sur le même navigateur : chacune garde son propre jeton.
+const profils = () => JSON.parse(localStorage.getItem('calibrage_profils') || '[]');
+function memoriser(pseudo, j) {
+  const l = profils().filter((p) => p.jeton !== j);
+  l.unshift({ pseudo, jeton: j });
+  localStorage.setItem('calibrage_profils', JSON.stringify(l.slice(0, 20)));
+}
+function montrer(id) {
+  for (const s of ['inscription', 'jeu', 'fini']) $('#' + s).hidden = s !== id;
+  $('#changer').hidden = id === 'inscription';
+  if (id === 'inscription') {
+    const l = profils();
+    $('#profils').hidden = !l.length;
+    $('#liste-profils').replaceChildren(...l.map((p) => {
+      const b = document.createElement('button');
+      b.textContent = p.pseudo;
+      b.onclick = async () => { jeton = p.jeton; localStorage.setItem('calibrage_jeton', jeton); try { afficher(await api('api/suivante?jeton=' + encodeURIComponent(jeton))); } catch (e) { erreur(e.message); } };
+      return b;
+    }));
+    $('#moi').textContent = '';
+  }
+}
 function erreur(m) { $('#erreur').textContent = m; $('#erreur').hidden = !m; }
 
 async function api(url, corps) {
   const r = await fetch(url, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
-  if (r.status === 401) { localStorage.removeItem('calibrage_jeton'); jeton = null; montrer('inscription'); throw new Error('réinscription'); }
+  if (r.status === 401) {
+    localStorage.setItem('calibrage_profils', JSON.stringify(profils().filter((p) => p.jeton !== jeton)));
+    localStorage.removeItem('calibrage_jeton'); jeton = null; montrer('inscription'); throw new Error('réinscription');
+  }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -19,7 +43,7 @@ async function api(url, corps) {
 function afficher(rep) {
   erreur('');
   $('#compteur').textContent = rep.votes + ' choix faits';
-  if (rep.pseudo) $('#moi').textContent = rep.pseudo;
+  if (rep.pseudo) { $('#moi').textContent = rep.pseudo; memoriser(rep.pseudo, jeton); }
   paire = rep.paire;
   if (!paire) { montrer('fini'); return; }
   montrer('jeu');
@@ -45,6 +69,10 @@ document.addEventListener('keydown', (e) => {
   if ($('#jeu').hidden || e.target.tagName === 'INPUT') return;
   const k = { ArrowLeft: 'a', '1': 'a', ArrowRight: 'b', '2': 'b', ArrowDown: 'egal', '0': 'egal' }[e.key];
   if (k) { e.preventDefault(); choisir(k); }
+});
+$('#changer').addEventListener('click', () => {
+  localStorage.removeItem('calibrage_jeton'); jeton = null; paire = null;
+  $('#pseudo').value = ''; montrer('inscription'); $('#pseudo').focus();
 });
 $('#f-inscription').addEventListener('submit', async (e) => {
   e.preventDefault();
