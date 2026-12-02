@@ -7,6 +7,7 @@ Ce qu'un créateur LEGO se demande avant de construire. À remplir pour chaque s
 - **Test de la silhouette** : en ombre noire, qu'est-ce qui reste reconnaissable ?
 - **Test des 3 couleurs** : les trois couleurs qui suffisent à le nommer.
 - **Écart à la norme** (le regard du caricaturiste) : qu'est-ce qui est plus grand, plus petit, plus long que la normale ? On l'exagère.
+- **Juste milieu** : on exagère sans casser les proportions du gabarit. Un trait exagéré déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête (la toque 6 × 6 du chef de la note 23 était trop grosse).
 - **Ce qu'on laisse tomber**, écrit noir sur blanc. Un trait absent de la fiche n'est pas construit.
 - **Pièges** : un attribut d'un autre sujet (cape héritée), une couleur voisine qui change de personnage.
 
@@ -39,4 +40,5 @@ Ce qu'un créateur LEGO se demande avant de construire. À remplir pour chaque s
 ## 7. Jugement
 - **Test de reconnaissance à l'aveugle** : un agent qui ne connaît pas le sujet voit le rendu en vignette et dit « qui ou quoi est-ce ? ».
 - Vue de face, de 3/4 et de dos, en petit.
+- **Beauté et proportions** : un modèle reconnaissable peut quand même être laid. On juge les deux.
 - On itère sur le trait le plus faible. Le dernier mot revient au directeur artistique (Florian).

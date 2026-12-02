@@ -102,6 +102,13 @@ Une première version des sourcils en tuiles 1 × 2 formait un bandeau continu, 
 5. **La partie « seul LEGO ferait ça » manque encore.** Il n'y a ni secret, ni fonction, ni clin d'œil. La checklist le demande, mais le générateur ne propose rien. Il faudra une idée par sujet, écrite dans la fiche avant de construire : par exemple une toque qui s'ouvre sur un petit gâteau caché.
 6. **Limites du test.** Un seul testeur et un seul essai par rendu. Les personnages célèbres (Donald, Robin) sont plus faciles à nommer qu'un sujet générique. Le score reste un indice, et le dernier mot revient à Florian.
 
+## Avis de Florian
+« C'est pas mal », mais **la toque est tellement exagérée que les proportions ne vont plus : ça fait moche.** Il faut trouver un juste milieu.
+
+- La toque fait 6 × 6 tenons sur une tête de 4 × 4, et 8 plates de haut sur une tête de 10 : elle écrase le personnage.
+- Le test à l'aveugle ne mesure que la reconnaissance, pas la beauté. Il a récompensé cette toque, et Florian l'a jugée laide.
+- **Règle retenue** : on exagère un trait, mais il déborde d'au plus 1 tenon de chaque côté et reste nettement plus petit que la tête. Par exemple, pour le chef : une toque de 4 × 4 ou 5 × 5, avec 4 dômes et pas 9.
+
 ## Ce qui ne marche pas encore
 - **Outil** : la poignée des accessoires de minifig n'est pas une barre dans l'Atelier, donc les vraies mains à clip ne marchent pas.
 - **Outil** : le rendu ne dessine pas les impressions, donc les yeux restent des disques noirs, et ils font « animal ».
@@ -110,9 +117,10 @@ Une première version des sourcils en tuiles 1 × 2 formait un bandeau continu, 
 
 ## Prochaine étape
 1. Repasser Hagrid avec la checklist : la fiche d'identité doit éviter la « cagoule ».
-2. Ajouter à la fiche une case **surprise** obligatoire, et l'essayer sur le chef (toque qui s'ouvre).
-3. Faire du test à l'aveugle une étape automatique de fin de construction, avec 3 testeurs par rendu.
-4. Côté outils : poignées d'accessoires reconnues comme barres, impressions dans le rendu.
+2. Refaire la toque du chef avec des proportions plus justes (4 dômes, largeur 4 à 5 tenons), et demander au testeur de juger aussi la beauté et les proportions.
+3. Ajouter à la fiche une case **surprise** obligatoire, et l'essayer sur le chef (toque qui s'ouvre).
+4. Faire du test à l'aveugle une étape automatique de fin de construction, avec 3 testeurs par rendu.
+5. Côté outils : poignées d'accessoires reconnues comme barres, impressions dans le rendu.
 
 ## Fichiers
 - Checklist : `docs/checklist-conception.md`.
