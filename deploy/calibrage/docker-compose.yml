@@ -1,0 +1,33 @@
+# Calibrage du juge en ligne : https://calibrage.claudeforge.app
+#   cd deploy/calibrage && cp .env.example .env   (remplir, chmod 600)
+#   docker compose up -d --build
+# Même schéma que nos autres apps : Traefik (réseau claudeforge-public) et certificat Let's Encrypt.
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/calibrage/Dockerfile
+    container_name: calibrage-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CALIBRAGE_URL: https://calibrage.claudeforge.app
+    volumes:
+      - ${CALIBRAGE_DATA_HOTE:-/home/deploy/brickforge-data/calibrage}:/donnees
+    networks: [claudeforge-public]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: claudeforge-public
+      traefik.http.middlewares.calibrage-https.redirectscheme.scheme: https
+      traefik.http.middlewares.calibrage-https.redirectscheme.permanent: "true"
+      traefik.http.routers.calibrage-http.rule: Host(`calibrage.claudeforge.app`)
+      traefik.http.routers.calibrage-http.entrypoints: web
+      traefik.http.routers.calibrage-http.middlewares: calibrage-https
+      traefik.http.routers.calibrage.rule: Host(`calibrage.claudeforge.app`)
+      traefik.http.routers.calibrage.entrypoints: websecure
+      traefik.http.routers.calibrage.tls.certresolver: letsencrypt
+      traefik.http.services.calibrage.loadbalancer.server.port: "8100"
+
+networks:
+  claudeforge-public:
+    external: true

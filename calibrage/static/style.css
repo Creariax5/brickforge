@@ -13,7 +13,8 @@ h1, h2 { text-align:center; font-weight:650; }
 form { display:flex; gap:.5rem; }
 input { flex:1; padding:.7rem; font-size:1rem; border:1px solid var(--bord); border-radius:8px; background:var(--carte); color:inherit; }
 button { font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--bord); background:var(--carte); color:inherit; padding:.7rem 1.1rem; }
-form button { background:var(--accent); color:#fff; border:0; }
+form button, .bouton { background:var(--accent); color:#fff; border:0; }
+.bouton { display:inline-block; padding:.8rem 1.4rem; border-radius:10px; text-decoration:none; font-weight:600; }
 #paire { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
 .carte { padding:.5rem; display:flex; flex-direction:column; align-items:center; gap:.3rem; transition: transform .08s, border-color .08s; }
 .carte:hover, .carte:focus-visible { border-color:var(--accent); transform:translateY(-2px); }

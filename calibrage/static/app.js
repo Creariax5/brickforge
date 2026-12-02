@@ -5,6 +5,7 @@ const jetonUrl = new URLSearchParams(location.search).get('jeton');
 if (jetonUrl) { localStorage.setItem('calibrage_jeton', jetonUrl); history.replaceState(null, '', location.pathname); }
 let jeton = localStorage.getItem('calibrage_jeton');
 let paire = null, debut = 0, occupe = false;
+let google = false;  // version en ligne : connexion Google, le serveur reconnaît la personne par sa session
 
 // Plusieurs personnes peuvent noter sur le même navigateur : chacune garde son propre jeton.
 const profils = () => JSON.parse(localStorage.getItem('calibrage_profils') || '[]');
@@ -14,8 +15,8 @@ function memoriser(pseudo, j) {
   localStorage.setItem('calibrage_profils', JSON.stringify(l.slice(0, 20)));
 }
 function montrer(id) {
-  for (const s of ['inscription', 'jeu', 'fini']) $('#' + s).hidden = s !== id;
-  $('#changer').hidden = id === 'inscription';
+  for (const s of ['connexion', 'inscription', 'jeu', 'fini']) $('#' + s).hidden = s !== id;
+  $('#changer').hidden = id === 'inscription' || id === 'connexion';
   if (id === 'inscription') {
     const l = profils();
     $('#profils').hidden = !l.length;
@@ -32,6 +33,7 @@ function erreur(m) { $('#erreur').textContent = m; $('#erreur').hidden = !m; }
 
 async function api(url, corps) {
   const r = await fetch(url, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
+  if (r.status === 401 && google) { montrer('connexion'); throw new Error('connexion'); }
   if (r.status === 401) {
     localStorage.setItem('calibrage_profils', JSON.stringify(profils().filter((p) => p.jeton !== jeton)));
     localStorage.removeItem('calibrage_jeton'); jeton = null; montrer('inscription'); throw new Error('réinscription');
@@ -43,7 +45,7 @@ async function api(url, corps) {
 function afficher(rep) {
   erreur('');
   $('#compteur').textContent = rep.votes + ' choix faits';
-  if (rep.pseudo) { $('#moi').textContent = rep.pseudo; memoriser(rep.pseudo, jeton); }
+  if (rep.pseudo) { $('#moi').textContent = rep.pseudo; if (!google) memoriser(rep.pseudo, jeton); }
   paire = rep.paire;
   if (!paire) { montrer('fini'); return; }
   montrer('jeu');
@@ -71,6 +73,7 @@ document.addEventListener('keydown', (e) => {
   if (k) { e.preventDefault(); choisir(k); }
 });
 $('#changer').addEventListener('click', () => {
+  if (google) { location.href = 'auth/deconnexion'; return; }
   localStorage.removeItem('calibrage_jeton'); jeton = null; paire = null;
   $('#pseudo').value = ''; montrer('inscription'); $('#pseudo').focus();
 });
@@ -84,6 +87,15 @@ $('#f-inscription').addEventListener('submit', async (e) => {
 });
 
 (async () => {
+  const moi = await api('api/moi').catch(() => ({ mode: 'local' }));
+  if (moi.mode === 'google') {
+    google = true;
+    $('#changer').textContent = 'se déconnecter';
+    $('#lien-stats').hidden = !(moi.roles || []).includes('lecteur');
+    if (!moi.connecte) { montrer('connexion'); return; }
+    try { afficher(await api('api/suivante')); } catch (e) { if (e.message !== 'connexion') erreur(e.message); }
+    return;
+  }
   if (!jeton) { montrer('inscription'); return; }
   try { afficher(await api('api/suivante?jeton=' + encodeURIComponent(jeton))); } catch (e) { if (e.message !== 'réinscription') erreur(e.message); }
 })();

@@ -2,23 +2,28 @@
 
 Lancer en local :
     .venv/bin/python -m calibrage.server            # http://127.0.0.1:8100
-En ligne : voir calibrage/README.md (hôte, clé d'admin, données hors dépôt).
+En ligne : voir calibrage/README.md et deploy/calibrage/ (connexion Google, droits, données hors dépôt).
+Avec CALIBRAGE_GOOGLE_CLIENT_ID défini, chaque calibreur se connecte avec Google (auth.py) ; sinon, simple pseudo.
 """
 import base64
 import json
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from html import escape
 
-from . import config, db, scheduler, scoring
+from fastapi import Body, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+
+from . import auth, config, db, scheduler, scoring
 
 ICI = Path(__file__).resolve().parent
 STATIQUE = ICI / "static"
-app = FastAPI(title="Brick Forge — calibrage du juge")
+auth.verifier_config()
+app = FastAPI(title="Brick Forge — calibrage du juge", docs_url=None, redoc_url=None, openapi_url=None)
 CACHE = scoring.Cache()
 
 SERVIES = """CREATE TABLE IF NOT EXISTS servies (
@@ -38,9 +43,25 @@ def _calibreur(con, jeton):
     return dict(r)
 
 
-def _admin(cle):
-    if not config.CLE_ADMIN or cle != config.CLE_ADMIN:
-        raise HTTPException(403, "clé d'administration absente ou fausse (variable CALIBRAGE_ADMIN)")
+def _jeton(con, request, jeton):
+    """Connecté avec Google : le calibreur lié au compte. En local : le jeton envoyé par le navigateur."""
+    s = auth.exiger(request, "testeur")
+    if s is None:
+        return jeton
+    j = db.calibreur_google(con, s["email"], s["nom"])
+    con.commit()
+    return j
+
+
+def _admin(cle, request=None, role="admin"):
+    """Clé d'administration (scripts), ou session Google avec le rôle demandé."""
+    if config.CLE_ADMIN and secrets.compare_digest(cle.encode(), config.CLE_ADMIN.encode()):
+        return
+    if request is not None and auth.active():
+        s = auth.session(request)
+        if s and role in s["roles"]:
+            return
+    raise HTTPException(403, "accès refusé : clé d'administration (X-Cle-Admin) ou compte autorisé")
 
 
 def _element_public(e):
@@ -65,14 +86,80 @@ def _compteur(con, jeton):
     return con.execute("SELECT COUNT(*) FROM votes WHERE calibreur=?", (jeton,)).fetchone()[0]
 
 
+@app.middleware("http")
+async def pas_d_indexation(request, suite):
+    rep = await suite(request)
+    rep.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return rep
+
+
 @app.get("/")
 def page():
     return FileResponse(STATIQUE / "index.html")
 
 
 @app.get("/stats")
-def page_stats():
+def page_stats(request: Request):
+    if auth.active():
+        s = auth.session(request)
+        if not s or "lecteur" not in s["roles"]:
+            return RedirectResponse("./")
     return FileResponse(STATIQUE / "stats.html")
+
+
+# --- connexion Google (version en ligne) ---
+
+@app.get("/api/moi")
+def moi(request: Request):
+    if not auth.active():
+        return {"mode": "local"}
+    s = auth.session(request)
+    if not s:
+        return {"mode": "google", "connecte": False}
+    return {"mode": "google", "connecte": True, "nom": s["nom"], "email": s["email"], "roles": sorted(s["roles"])}
+
+
+@app.get("/auth/google")
+def connexion():
+    if not auth.active():
+        raise HTTPException(404)
+    etat = auth.nouvel_etat()
+    rep = RedirectResponse(auth.url_google(etat))
+    rep.set_cookie(auth.COOKIE_ETAT, etat, max_age=600, httponly=True, secure=True, samesite="lax")
+    return rep
+
+
+def _page_refus(email):
+    return HTMLResponse(
+        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css">'
+        '<section><h1>Accès pas encore ouvert</h1><p>Le compte <b>' + escape(email) + '</b> n\'a pas encore accès au calibrage. '
+        'Envoie cette adresse à Florian pour qu\'il l\'ajoute.</p><p><a href="/auth/deconnexion">Changer de compte</a></p></section>',
+        status_code=403)
+
+
+@app.get("/auth/google/callback")
+def connexion_retour(request: Request, code: str = "", state: str = ""):
+    if not auth.active():
+        raise HTTPException(404)
+    attendu = request.cookies.get(auth.COOKIE_ETAT)
+    if not code or not attendu or not secrets.compare_digest(state.encode(), attendu.encode()):
+        return RedirectResponse("../../")
+    ident = auth.identite(code)
+    if not auth.roles(ident["email"]):
+        rep = _page_refus(ident["email"])
+    else:
+        rep = RedirectResponse("../../")
+        rep.set_cookie(auth.COOKIE, auth.signer({**ident, "exp": int(time.time()) + auth.DUREE}),
+                       max_age=auth.DUREE, httponly=True, secure=True, samesite="lax")
+    rep.delete_cookie(auth.COOKIE_ETAT)
+    return rep
+
+
+@app.get("/auth/deconnexion")
+def deconnexion():
+    rep = RedirectResponse("../")
+    rep.delete_cookie(auth.COOKIE)
+    return rep
 
 
 @app.get("/static/{nom}")
@@ -84,7 +171,8 @@ def statique(nom: str):
 
 
 @app.get("/img/{nom}")
-def image(nom: str):
+def image(nom: str, request: Request):
+    auth.exiger(request, "testeur")
     f = config.IMAGES / nom
     if not re.fullmatch(r"[\w.-]+", nom) or not f.is_file():
         raise HTTPException(404)
@@ -93,14 +181,17 @@ def image(nom: str):
 
 @app.post("/api/calibreur")
 def inscrire(corps: dict = Body(...)):
+    if auth.active():
+        raise HTTPException(400, "en ligne, on se connecte avec Google")
     with db.session() as con:
         return {"jeton": db.nouveau_calibreur(con, str(corps.get("pseudo", "")))}
 
 
 @app.get("/api/suivante")
-def suivante(jeton: str):
+def suivante(request: Request, jeton: str = ""):
     con = _con()
     try:
+        jeton = _jeton(con, request, jeton)
         c = _calibreur(con, jeton)
         return {"paire": _servir(con, jeton), "votes": _compteur(con, jeton), "pseudo": c["pseudo"]}
     finally:
@@ -108,12 +199,13 @@ def suivante(jeton: str):
 
 
 @app.post("/api/vote")
-def voter(corps: dict = Body(...)):
-    jeton, choix = corps.get("jeton"), corps.get("choix")
+def voter(request: Request, corps: dict = Body(...)):
+    choix = corps.get("choix")
     if choix not in ("a", "b", "egal"):
         raise HTTPException(400, "choix : a, b ou egal")
     con = _con()
     try:
+        jeton = _jeton(con, request, corps.get("jeton"))
         _calibreur(con, jeton)
         s = con.execute("SELECT * FROM servies WHERE calibreur=?", (jeton,)).fetchone()
         if not s or s["a"] != corps.get("a") or s["b"] != corps.get("b"):
@@ -131,7 +223,8 @@ def voter(corps: dict = Body(...)):
 
 
 @app.get("/api/stats")
-def stats():
+def stats(request: Request):
+    auth.exiger(request, "lecteur")
     con = _con()
     try:
         r = CACHE.obtenir(con, force=True)
@@ -157,12 +250,12 @@ def stats():
     }
 
 
-# --- administration (clé dans l'en-tête X-Cle-Admin) ---
+# --- administration : clé dans l'en-tête X-Cle-Admin, ou compte Google admin (lecteur pour l'export) ---
 
 @app.post("/api/admin/elements")
-def admin_elements(corps: dict = Body(...), x_cle_admin: str = Header("")):
+def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
     """corps : {elements: [{id, type, sujet?, parent?, meta?, image_base64, extension}]}"""
-    _admin(x_cle_admin)
+    _admin(x_cle_admin, request)
     ajoutes = []
     with db.session() as con:
         for e in corps.get("elements", []):
@@ -176,9 +269,9 @@ def admin_elements(corps: dict = Body(...), x_cle_admin: str = Header("")):
 
 
 @app.get("/api/admin/paires_pour_juge")
-def admin_paires(n: int = 50, x_cle_admin: str = Header("")):
+def admin_paires(request: Request, n: int = 50, x_cle_admin: str = Header("")):
     """Paires à faire juger par une IA : d'abord celles où les humains ont une majorité nette."""
-    _admin(x_cle_admin)
+    _admin(x_cle_admin, request, "lecteur")
     con = _con()
     try:
         r = CACHE.obtenir(con, force=True)
@@ -197,9 +290,9 @@ def admin_paires(n: int = 50, x_cle_admin: str = Header("")):
 
 
 @app.post("/api/admin/juge")
-def admin_juge(corps: dict = Body(...), x_cle_admin: str = Header("")):
+def admin_juge(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
     """corps : {juge, votes: [{question, a, b, choix, detail?}]}"""
-    _admin(x_cle_admin)
+    _admin(x_cle_admin, request, "lecteur")
     with db.session() as con:
         for v in corps.get("votes", []):
             con.execute("INSERT INTO votes_juge(juge, question, a, b, choix, detail, le) VALUES (?,?,?,?,?,?,?)",
@@ -208,8 +301,9 @@ def admin_juge(corps: dict = Body(...), x_cle_admin: str = Header("")):
 
 
 @app.get("/api/admin/export")
-def admin_export(x_cle_admin: str = Header("")):
-    _admin(x_cle_admin)
+def admin_export(request: Request, x_cle_admin: str = Header("")):
+    """Toute la base, sans les emails : de quoi refaire les scores ou entraîner un modèle de préférence."""
+    _admin(x_cle_admin, request, "lecteur")
     con = _con()
     try:
         return JSONResponse({

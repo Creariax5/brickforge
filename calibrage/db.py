@@ -60,6 +60,10 @@ def connecter():
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    # version en ligne : un calibreur connecté avec Google est retrouvé par son email (jamais affiché ni exporté)
+    if "email" not in {r["name"] for r in con.execute("PRAGMA table_info(calibreurs)")}:
+        con.execute("ALTER TABLE calibreurs ADD COLUMN email TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS calibreurs_email ON calibreurs(email) WHERE email IS NOT NULL")
     return con
 
 
@@ -90,3 +94,13 @@ def nouveau_calibreur(con, pseudo):
 
 def elements_actifs(con):
     return [dict(r) for r in con.execute("SELECT * FROM elements WHERE actif=1")]
+
+
+def calibreur_google(con, email, nom):
+    """Le jeton du calibreur lié à cet email, créé à la première connexion."""
+    r = con.execute("SELECT id FROM calibreurs WHERE email=?", (email,)).fetchone()
+    if r:
+        return r["id"]
+    jeton = nouveau_calibreur(con, nom)
+    con.execute("UPDATE calibreurs SET email=? WHERE id=?", (email, jeton))
+    return jeton

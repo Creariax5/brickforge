@@ -16,7 +16,7 @@ Seule, par exemple sur un serveur en ligne :
 ```
 .venv/bin/python -m calibrage.server            # http://127.0.0.1:8100  (résultats : /stats)
 ```
-- Chaque personne choisit un pseudo. Son jeton reste dans son navigateur, et elle peut revenir quand elle veut.
+- En local, chaque personne choisit un pseudo (en ligne : connexion Google, voir plus bas). Son jeton reste dans son navigateur, et elle peut revenir quand elle veut.
 - Pour continuer sur un autre appareil : `http://…/?jeton=<son jeton>`.
 - Clavier : ← ou 1 (gauche), → ou 2 (droite), ↓ ou 0 (pareil ou je ne sais pas).
 
@@ -28,6 +28,7 @@ calibrage/
   scheduler.py  choix de la prochaine paire
   scoring.py    Bradley-Terry pondéré, fiabilité des calibreurs, accord entre humains, accord humains / IA
   server.py     API FastAPI et pages
+  auth.py       connexion Google et droits (version en ligne seulement)
   ajouter.py    ajout de modèles (images normalisées)
   juge.py       export des paires pour un juge IA, import de ses votes
   simuler.py    test de bout en bout avec des calibreurs simulés
@@ -80,19 +81,53 @@ Il crée des calibreurs simulés avec un « vrai » score caché, dont un qui r�
 départ : corrélation de rang de 0,95 entre le vrai classement et le classement estimé, et le calibreur au hasard
 voit son poids tomber à 0,16. Il travaille sur une copie de la base.
 
-## Mettre en ligne (plus tard)
-Rien n'est propre à une machine. Pour ouvrir la page à beaucoup de calibreurs :
-1. **Héberger** `calibrage.server` derrière un proxy HTTPS (Caddy ou nginx) :
-   `CALIBRAGE_HOTE=0.0.0.0`, `CALIBRAGE_DATA=/srv/calibrage`, `CALIBRAGE_ADMIN=<clé longue>`.
-2. **Images** : elles sont servies avec un cache d'un jour ; on peut les mettre sur un CDN sans toucher au reste.
-3. **Base** : SQLite en mode WAL tient sans peine quelques votes par seconde. Au-delà, passer à PostgreSQL :
-   le schéma est portable et ne tient qu'en quatre tables.
-4. **À ajouter avant d'ouvrir largement** :
-   - limite de débit par adresse IP ;
-   - page d'information sur les données (on garde un pseudo et des choix, rien d'autre) ;
-   - jeu d'entraînement de quelques paires au début ;
-   - mise à l'écart automatique des calibreurs dont le poids reste bas.
-5. **Droits** : les rendus d'officielles viennent de reproductions LDraw. Avant une mise en ligne publique, vérifier
-   qu'on peut les montrer, ou ne garder que nos modèles et des références sous licence libre.
-6. **Plateformes** : on peut aussi recruter des calibreurs payés (Prolific, par exemple), avec le même serveur et les
-   mêmes contrôles « or ».
+## En ligne : https://calibrage.claudeforge.app
+La version en ligne tourne sur le serveur de l'équipe (le même que le CRM, le Kanban et le Radar), dans un conteneur
+derrière Traefik. Fichiers : `deploy/calibrage/` (Dockerfile, docker-compose.yml, `.env.example`).
+
+**Connexion Google.** En ligne, on ne choisit plus de pseudo : on se connecte avec Google (le même client OAuth que nos
+autres apps, identité seule : `openid email profile`). Le calibreur est retrouvé par son email, donc sa progression suit
+son compte sur tous ses appareils. L'email n'est jamais affiché ni exporté : les résultats montrent le prénom.
+Sans `CALIBRAGE_GOOGLE_CLIENT_ID`, rien ne change : mode local avec pseudo (c'est le cas dans Brick Forge Lab).
+
+**Droits** (`deploy/calibrage/.env`, emails ou domaines `@exemple.fr`, `*` = tout compte Google) :
+
+| Rôle | Variable | Peut |
+|---|---|---|
+| testeur | `CALIBRAGE_TESTEURS` | juger des paires |
+| lecteur | `CALIBRAGE_LECTEURS` | + voir `/stats`, exporter les votes (`/api/admin/export`), récupérer les paires pour un juge IA et importer ses votes |
+| admin | `CALIBRAGE_ADMINS` | + ajouter des modèles |
+
+Les droits sont relus à chaque requête : retirer une adresse coupe l'accès tout de suite (après redémarrage du conteneur).
+Les scripts passent par la clé `CALIBRAGE_ADMIN` (en-tête `X-Cle-Admin`).
+
+**Déployer** (depuis `main` seulement) :
+```
+cd deploy/calibrage
+cp .env.example .env && chmod 600 .env     # la première fois ; remplir
+docker compose up -d --build                # aussi après chaque modification des droits
+docker logs -f calibrage-app
+```
+Dans la console Google, le client OAuth doit autoriser l'URI `https://calibrage.claudeforge.app/auth/google/callback`.
+
+**Données** : `/home/deploy/brickforge-data/calibrage/` sur le serveur (`calibrage.sqlite` + `images/`), hors dépôt.
+Ce sont des données de recherche : on ne supprime pas de votes, on désactive un modèle (`--desactiver`).
+Pour envoyer le jeu de départ depuis un poste où il existe (Lab arrêté, pour que la base soit complète) :
+```
+rsync -av data/calibrage/ deploy@claudeforge.app:/home/deploy/brickforge-data/calibrage/
+```
+Sauvegarde : `sqlite3 calibrage.sqlite ".backup calibrage-AAAA-MM-JJ.sqlite"`.
+
+**Lire les résultats (équipe IA)** : se connecter avec un compte lecteur, puis `/stats`, ou télécharger tout :
+```
+curl -H "X-Cle-Admin: $CLE" https://calibrage.claudeforge.app/api/admin/export > calibrage.json
+```
+(depuis un navigateur connecté, le lien « exporter les votes » de `/stats` fait la même chose.)
+
+**Encore à faire avant une ouverture large** :
+- limite de débit par adresse IP ;
+- jeu d'entraînement de quelques paires au début ;
+- mise à l'écart automatique des calibreurs dont le poids reste bas ;
+- **droits** : les rendus d'officielles viennent de reproductions LDraw. Tant que ce n'est pas vérifié, l'accès reste
+  derrière la connexion Google et la page n'est pas indexée (`X-Robots-Tag: noindex`).
+- Plus tard : recruter des calibreurs payés (Prolific, par exemple), avec le même serveur et les mêmes contrôles « or ».
