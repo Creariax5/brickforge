@@ -259,18 +259,56 @@ def stats(request: Request):
 
 @app.post("/api/admin/elements")
 def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
-    """corps : {elements: [{id, type, sujet?, parent?, meta?, famille?, image_base64, extension}]}"""
+    """corps : {elements: [{id, type, sujet?, parent?, meta?, famille?, actif?, image_base64?, extension?}]}
+    Sans image_base64, seules les informations changent (par exemple actif : 0 pour désactiver) ; l'image reste."""
     _admin(x_cle_admin, request)
     ajoutes = []
     with db.session() as con:
         for e in corps.get("elements", []):
             if not re.fullmatch(r"[\w.-]+", e["id"]):
                 raise HTTPException(400, f"id invalide : {e['id']}")
-            nom = f"{e['id']}.{e.get('extension', 'png')}"
-            (config.IMAGES / nom).write_bytes(base64.b64decode(e["image_base64"]))
-            db.ajouter_element(con, e["id"], nom, e["type"], e.get("sujet"), e.get("parent"), e.get("meta"), famille=e.get("famille"))
+            if e.get("image_base64"):
+                nom = f"{e['id']}.{e.get('extension', 'png')}"
+                (config.IMAGES / nom).write_bytes(base64.b64decode(e["image_base64"]))
+            else:
+                r = con.execute("SELECT image FROM elements WHERE id=?", (e["id"],)).fetchone()
+                if not r:
+                    raise HTTPException(400, f"nouvel élément sans image : {e['id']}")
+                nom = r["image"]
+            db.ajouter_element(con, e["id"], nom, e["type"], e.get("sujet"), e.get("parent"), e.get("meta"),
+                               actif=bool(e.get("actif", True)), famille=e.get("famille"))
             ajoutes.append(e["id"])
     return {"ajoutes": ajoutes}
+
+
+@app.post("/api/admin/vues")
+def admin_vues(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
+    """corps : {vues: [{element, vue, image_base64}]} — autres rendus d'éléments déjà présents."""
+    _admin(x_cle_admin, request)
+    ajoutees = []
+    with db.session() as con:
+        connus = {r["id"] for r in con.execute("SELECT id FROM elements")}
+        for v in corps.get("vues", []):
+            if v["element"] not in connus:
+                raise HTTPException(400, f"élément inconnu : {v['element']}")
+            if not re.fullmatch(r"[\w/.-]+", v["vue"]) or v["vue"] == config.VUE_DEFAUT:
+                raise HTTPException(400, f"vue invalide : {v['vue']}")
+            nom = f"{v['element']}__{v['vue'].replace('/', '-')}.png"
+            (config.IMAGES / nom).write_bytes(base64.b64decode(v["image_base64"]))
+            db.ajouter_vue(con, v["element"], v["vue"], nom)
+            ajoutees.append([v["element"], v["vue"]])
+    return {"ajoutees": ajoutees}
+
+
+@app.get("/api/admin/inventaire")
+def admin_inventaire(request: Request, x_cle_admin: str = Header("")):
+    """Ce que le serveur a : éléments (informations + empreinte de l'image) et vues. Sert à calibrage.publier."""
+    _admin(x_cle_admin, request)
+    con = _con()
+    try:
+        return {"elements": db.inventaire(con)}
+    finally:
+        con.close()
 
 
 @app.get("/api/admin/paires_pour_juge")

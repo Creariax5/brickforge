@@ -1,0 +1,120 @@
+"""Envoie au calibrage en ligne ce que la base locale a de nouveau : modèles, vues, changements (désactivation…).
+
+    .venv/bin/python -m calibrage.publier --essai     # montre ce qui partirait, n'envoie rien
+    .venv/bin/python -m calibrage.publier             # envoie
+
+Pourquoi : les rendus se font en local (il faut l'Atelier et LDraw), le serveur n'a ni l'un ni l'autre. Au lieu de
+copier des fichiers et de lancer des commandes sur le serveur, on compare les deux inventaires (empreintes des images)
+et on envoie seulement la différence, par l'API d'administration. Rien n'est jamais supprimé en ligne, aucun vote
+n'est touché ; un élément qui n'existe qu'en ligne est signalé et laissé tel quel. On peut relancer autant qu'on veut.
+
+Réglages (variables d'environnement, ou fichier .env à la racine du dépôt) :
+  CALIBRAGE_DISTANT          adresse du calibrage en ligne (défaut : https://calibrage.claudeforge.app)
+  CALIBRAGE_CLE_DISTANTE     clé d'administration du serveur (sa variable CALIBRAGE_ADMIN)
+"""
+import argparse
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from . import config, db
+
+RACINE = Path(__file__).resolve().parent.parent
+PAQUET = 12  # images par requête
+
+
+def _reglage(nom, defaut=None):
+    if os.environ.get(nom):
+        return os.environ[nom]
+    env = RACINE / ".env"
+    if env.is_file():
+        for ligne in env.read_text().splitlines():
+            if ligne.startswith(nom + "="):
+                return ligne.split("=", 1)[1].strip()
+    return defaut
+
+
+class Distant:
+    def __init__(self):
+        self.url = _reglage("CALIBRAGE_DISTANT", "https://calibrage.claudeforge.app").rstrip("/")
+        self.cle = _reglage("CALIBRAGE_CLE_DISTANTE")
+        if not self.cle:
+            raise SystemExit("CALIBRAGE_CLE_DISTANTE manquante (dans .env à la racine du dépôt)")
+
+    def appel(self, chemin, corps=None):
+        req = urllib.request.Request(self.url + chemin, headers={"X-Cle-Admin": self.cle, "Content-Type": "application/json"},
+                                     data=json.dumps(corps).encode() if corps is not None else None)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"{chemin} : {e.code} {e.read().decode(errors='replace')[:300]}")
+
+
+def _b64(nom):
+    return base64.b64encode((config.IMAGES / nom).read_bytes()).decode()
+
+
+def differences(local, distant):
+    """Ce qu'il faut envoyer : éléments (nouveaux, image ou informations changées) et vues (nouvelles ou changées)."""
+    champs = ("type", "sujet", "parent", "meta", "famille", "actif")
+    elements, vues, seulement_en_ligne = [], [], sorted(set(distant) - set(local))
+    for i, e in local.items():
+        d = distant.get(i)
+        image = d is None or d["image"] != e["image"]
+        infos = d is not None and any(e[c] != d[c] for c in champs)
+        if image or infos:
+            elements.append((i, image))
+        for vue, h in e["vues"].items():
+            if d is None or (d["vues"].get(vue) != h):
+                vues.append((i, vue))
+    return elements, vues, seulement_en_ligne
+
+
+def publier(essai=False):
+    dist = Distant()
+    with db.session() as con:
+        local = db.inventaire(con)
+        images = {r["id"]: r["image"] for r in con.execute("SELECT id, image FROM elements")}
+        fichiers_vues = {(r["element"], r["vue"]): r["image"] for r in con.execute("SELECT element, vue, image FROM vues")}
+    distant = dist.appel("/api/admin/inventaire")["elements"]
+    elements, vues, seulement = differences(local, distant)
+    print(f"en ligne : {len(distant)} éléments ; à envoyer : {len(elements)} éléments, {len(vues)} vues")
+    for i, image in elements:
+        print("  élément", i, "(image)" if image else "(informations)")
+    if len(vues) <= 20:
+        for i, v in vues:
+            print("  vue", i, v)
+    if seulement:
+        print(f"  {len(seulement)} élément(s) seulement en ligne, laissés tels quels :", ", ".join(seulement[:10]))
+    if essai or not (elements or vues):
+        return
+    # les éléments d'abord (une vue a besoin de son élément), parents avant versions abîmées
+    elements.sort(key=lambda x: local[x[0]]["type"] == "abime")
+    for k in range(0, len(elements), PAQUET):
+        lot = []
+        for i, image in elements[k:k + PAQUET]:
+            e = local[i]
+            item = {"id": i, **{c: e[c] for c in ("type", "sujet", "parent", "meta", "famille", "actif")}}
+            if image:
+                item["image_base64"] = _b64(images[i])
+            lot.append(item)
+        dist.appel("/api/admin/elements", {"elements": lot})
+    for k in range(0, len(vues), PAQUET):
+        lot = [{"element": i, "vue": v, "image_base64": _b64(fichiers_vues[(i, v)])} for i, v in vues[k:k + PAQUET]]
+        dist.appel("/api/admin/vues", {"vues": lot})
+    reste = differences(db.inventaire(db.connecter()), dist.appel("/api/admin/inventaire")["elements"])
+    print("fait." if not (reste[0] or reste[1]) else f"il reste des différences : {reste[0][:5]} {reste[1][:5]}")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--essai", action="store_true", help="montrer sans envoyer")
+    publier(p.parse_args().essai)
+
+
+if __name__ == "__main__":
+    main()
