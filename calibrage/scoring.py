@@ -98,6 +98,8 @@ def qualite_calibreurs(votes):
                     rep_n += 1
                     rep_ok += int(gagnant(o) == gagnant(v))
             elif v["controle"] == "or":
+                if v["attendu"] is None:
+                    continue
                 or_n += 1
                 g = gagnant(v)
                 or_ok += int(g is not None and g[0] == v["attendu"])
@@ -202,6 +204,9 @@ def charger_votes(con):
         if v["controle"] == "or":
             ea, eb = els.get(v["a"], {}), els.get(v["b"], {})
             v["attendu"] = v["a"] if ea.get("type") == "officielle" else v["b"] if eb.get("type") == "officielle" else None
+            # contrôle sur une version abîmée désactivée (dégât invisible, par exemple) : il ne mesure rien, on l'écarte
+            if not (ea.get("actif", 1) and eb.get("actif", 1)):
+                v["attendu"] = None
         vs.append(v)
     return vs, els
 
