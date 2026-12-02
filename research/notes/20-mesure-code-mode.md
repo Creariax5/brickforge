@@ -182,13 +182,31 @@ Ici, aucune géométrie à la main. Une erreur tardive, d'un autre genre : une p
    - la couleur conseillée pour la mascotte (92) rend trop brune ;
    - pas d'outil pour recadrer une image de référence.
 
+## Corrections après la mesure
+Une fois les chiffres pris, j'ai enlevé ce qui restait des figurines de départ. Les mesures ci-dessus restent celles de la version mesurée. Ces corrections sont des versions à part, marquées « corrigé après mesure ».
+- **Donald** (v32, 93 pièces) : il gardait le **haut col et le dos de la cape de Dr. Strange**, recolorés en blanc au lieu d'être enlevés, plus les pentes des tempes et un reste de l'écharpe. Tout est enlevé. Le squelette gris qui apparaissait derrière est recoloré, et les tenons de la tête sont couverts de tuiles blanches.
+- **Hagrid** (v25, 142 pièces) : le reste de l'arbalète de Chewbacca (une brique à tenons latéraux et une buse) est enlevé.
+- **Robin** (v26, 92 pièces) : les oreilles de chauve-souris de Batgirl sont remplacées par des mèches en pentes courbes, et les côtés de la tête couverts.
+
+Contrôle complet vert sur les trois.
+
+| Donald | Robin | Hagrid |
+|---|---|---|
+| ![Donald corrigé](/research/assets/20-donald-corrige.png) | ![Robin corrigé](/research/assets/20-robin-corrige.png) | ![Hagrid corrigé](/research/assets/20-hagrid-corrige.png) |
+
+## Avis de Florian
+- **Le volume n'est pas une bonne mesure.** Un modèle peut être très stylé et reconnaissable sans avoir le même volume que l'officielle.
+- **Partir d'une figurine existante laisse des attributs qui ne sont pas au sujet.** Exemple : la cape de Donald, qui vient de Dr. Strange.
+- **Hagrid ressemble plus à Chewbacca qu'à Hagrid.** La base impose sa forme et son caractère.
+- Piste : ne plus partir d'une base, ou alors d'une base très simplifiée (squelette nu, sans rien de visible).
+
 ## Coût de la session
 À compléter avec `/cost`.
 
 ## Ce qui ne marche pas
 - Le volume reste sous la méthode retouchée de la note 15 sur les 4 officielles. La sœur choisie à partir de la photo n'est pas la meilleure en volume, et les retouches ne changent presque pas la forme.
 - Le défi costume (0,908) ne fait pas mieux que la v1 de la note 19 (0,908), et fait moins bien que sa version refaite (0,922).
-- « On reconnaît le sujet » : avis de Florian à recueillir.
+- « On reconnaît le sujet » : non pour Hagrid (on voit Chewbacca). Donald et Robin gardaient des attributs de leur base (voir l'avis de Florian).
 
 ## Prochaine étape
 1. Corriger les défauts 1 à 6. Les plus importants : greffe des modules, `fill` sur masque et pose en lot.
