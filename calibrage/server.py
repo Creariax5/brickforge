@@ -27,12 +27,13 @@ app = FastAPI(title="Brick Forge — calibrage du juge", docs_url=None, redoc_ur
 CACHE = scoring.Cache()
 
 SERVIES = """CREATE TABLE IF NOT EXISTS servies (
-    calibreur TEXT PRIMARY KEY, question TEXT, a TEXT, b TEXT, controle TEXT, le REAL)"""
+    calibreur TEXT PRIMARY KEY, question TEXT, a TEXT, b TEXT, controle TEXT, le REAL, vue TEXT)"""
 
 
 def _con():
     con = db.connecter()
     con.execute(SERVIES)
+    db._colonne(con, "servies", "vue", "TEXT")
     return con
 
 
@@ -64,8 +65,8 @@ def _admin(cle, request=None, role="admin"):
     raise HTTPException(403, "accès refusé : clé d'administration (X-Cle-Admin) ou compte autorisé")
 
 
-def _element_public(e):
-    return {"id": e["id"], "url": f"img/{e['image']}"}
+def _element_public(e, image=None):
+    return {"id": e["id"], "url": f"img/{image or e['image']}"}
 
 
 def _servir(con, jeton):
@@ -73,13 +74,17 @@ def _servir(con, jeton):
     p = scheduler.prochaine(con, jeton, etat)
     if not p:
         return None
-    con.execute("INSERT OR REPLACE INTO servies VALUES (?,?,?,?,?,?)", (jeton, p["question"], p["a"], p["b"], p["controle"], time.time()))
+    con.execute("INSERT OR REPLACE INTO servies(calibreur, question, a, b, controle, le, vue) VALUES (?,?,?,?,?,?,?)",
+                (jeton, p["question"], p["a"], p["b"], p["controle"], time.time(), p["vue"]))
     con.commit()
     els = {r["id"]: dict(r) for r in con.execute("SELECT * FROM elements WHERE id IN (?,?)", (p["a"], p["b"]))}
     sujet = els[p["a"]]["sujet"] or els[p["b"]]["sujet"] or ""
     texte = config.QUESTIONS[p["question"]]["texte"].format(sujet=sujet)
     # le contrôle n'est jamais envoyé au navigateur
-    return {"question": p["question"], "texte": texte, "a": _element_public(els[p["a"]]), "b": _element_public(els[p["b"]])}
+    vues = db.vues_par_element(con)
+    ia, ib = vues.get(p["a"], {}).get(p["vue"]), vues.get(p["b"], {}).get(p["vue"])
+    # le contrôle n'est jamais envoyé au navigateur ; la vue non plus (inutile pour juger)
+    return {"question": p["question"], "texte": texte, "a": _element_public(els[p["a"]], ia), "b": _element_public(els[p["b"]], ib)}
 
 
 def _compteur(con, jeton):
@@ -212,8 +217,8 @@ def voter(request: Request, corps: dict = Body(...)):
             raise HTTPException(409, "cette paire n'est plus celle qui t'a été servie")
         t = int(corps.get("temps_ms") or 0)
         con.execute(
-            "INSERT INTO votes(calibreur, question, a, b, choix, temps_ms, controle, trop_rapide, le) VALUES (?,?,?,?,?,?,?,?,?)",
-            (jeton, s["question"], s["a"], s["b"], choix, t, s["controle"], int(0 < t < config.TEMPS_MIN_MS), time.time()),
+            "INSERT INTO votes(calibreur, question, a, b, choix, temps_ms, controle, trop_rapide, le, vue) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (jeton, s["question"], s["a"], s["b"], choix, t, s["controle"], int(0 < t < config.TEMPS_MIN_MS), time.time(), s["vue"]),
         )
         con.execute("DELETE FROM servies WHERE calibreur=?", (jeton,))
         con.commit()
@@ -254,7 +259,7 @@ def stats(request: Request):
 
 @app.post("/api/admin/elements")
 def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
-    """corps : {elements: [{id, type, sujet?, parent?, meta?, image_base64, extension}]}"""
+    """corps : {elements: [{id, type, sujet?, parent?, meta?, famille?, image_base64, extension}]}"""
     _admin(x_cle_admin, request)
     ajoutes = []
     with db.session() as con:
@@ -263,7 +268,7 @@ def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str =
                 raise HTTPException(400, f"id invalide : {e['id']}")
             nom = f"{e['id']}.{e.get('extension', 'png')}"
             (config.IMAGES / nom).write_bytes(base64.b64decode(e["image_base64"]))
-            db.ajouter_element(con, e["id"], nom, e["type"], e.get("sujet"), e.get("parent"), e.get("meta"))
+            db.ajouter_element(con, e["id"], nom, e["type"], e.get("sujet"), e.get("parent"), e.get("meta"), famille=e.get("famille"))
             ajoutes.append(e["id"])
     return {"ajoutes": ajoutes}
 

@@ -6,6 +6,9 @@ Ordre de priorité, tiré au sort selon les parts de config :
 3. recouvrement : une paire déjà jugée par 1 ou 2 autres personnes, pour croiser les avis ;
 4. exploration : l'élément le moins jugé (les nouveaux passent en premier), contre un élément de score
    proche (les paires serrées apprennent le plus), jamais une paire déjà vue par ce calibreur.
+
+Une paire ne réunit que des modèles de la même famille. Elle est montrée sous une vue que les deux modèles ont,
+tirée au sort ; une répétition reprend la vue du vote d'origine.
 """
 import random
 from collections import defaultdict
@@ -27,19 +30,34 @@ def paires_permises(question, els):
         if e["sujet"]:
             par_sujet[e["sujet"]].append(e["id"])
     out = []
+    fam = {e["id"]: e.get("famille") for e in els}
     for groupe in par_sujet.values():
         for i in range(len(groupe)):
             for j in range(i + 1, len(groupe)):
-                out.append(_paire(groupe[i], groupe[j]))
+                if fam[groupe[i]] == fam[groupe[j]]:
+                    out.append(_paire(groupe[i], groupe[j]))
     return out
 
 
+def choisir_vue(vues, a, b, rng=random):
+    communes = sorted(set(vues.get(a, {})) & set(vues.get(b, {}))) or [config.VUE_DEFAUT]
+    return rng.choice(communes)
+
+
 def prochaine(con, calibreur, etat, rng=random):
+    p = _prochaine(con, calibreur, etat, rng)
+    if p and not p.get("vue"):
+        from . import db
+        p["vue"] = choisir_vue(db.vues_par_element(con), p["a"], p["b"], rng)
+    return p
+
+
+def _prochaine(con, calibreur, etat, rng=random):
     els = [dict(r) for r in con.execute("SELECT * FROM elements WHERE actif=1")]
     if len(els) < 2:
         return None
     parid = {e["id"]: e for e in els}
-    mes = [dict(r) for r in con.execute("SELECT question, a, b, choix, controle FROM votes WHERE calibreur=?", (calibreur,))]
+    mes = [dict(r) for r in con.execute("SELECT question, a, b, choix, controle, vue FROM votes WHERE calibreur=?", (calibreur,))]
     vus = {(v["question"],) + _paire(v["a"], v["b"]) for v in mes}
     nmes = len(mes)
 
@@ -60,7 +78,7 @@ def prochaine(con, calibreur, etat, rng=random):
         deja = [v for v in deja if _paire(v["a"], v["b"]) not in deja_rep]
         if deja:
             v = rng.choice(deja)
-            return {"question": question, "a": v["b"], "b": v["a"], "controle": "repetition"}
+            return {"question": question, "a": v["b"], "b": v["a"], "controle": "repetition", "vue": v["vue"] or config.VUE_DEFAUT}
     tirage -= config.PART_CONTROLE_REPETITION
     # 2. or
     if tirage < config.PART_CONTROLE_OR:
@@ -81,7 +99,8 @@ def prochaine(con, calibreur, etat, rng=random):
     # 3. recouvrement
     if tirage < config.PART_RECOUVREMENT:
         cand = [p for p, n in compte.items() if 0 < n < config.VOTES_CIBLE_PAR_PAIRE and (question,) + p not in vus
-                and p[0] in parid and p[1] in parid and (permises is None or p in set(permises))]
+                and p[0] in parid and p[1] in parid and (permises is None or p in set(permises))
+                and parid[p[0]]["famille"] == parid[p[1]]["famille"]]
         if cand:
             a, b = rng.choice(cand)
             return emballer(a, b)
@@ -102,7 +121,8 @@ def prochaine(con, calibreur, etat, rng=random):
     ids = sorted(parid, key=lambda i: (njuge[i], rng.random()))
     for a in ids[:10]:
         sa = scores.get(a, (1500, 0, 0))[0]
-        autres = [b for b in parid if b != a and (question,) + _paire(a, b) not in vus]
+        autres = [b for b in parid if b != a and (question,) + _paire(a, b) not in vus
+                  and parid[b]["famille"] == parid[a]["famille"]]
         if not autres:
             continue
         autres.sort(key=lambda b: abs(scores.get(b, (1500, 0, 0))[0] - sa) + rng.random() * 150)

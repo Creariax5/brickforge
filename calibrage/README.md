@@ -30,6 +30,7 @@ calibrage/
   server.py     API FastAPI et pages
   auth.py       connexion Google et droits (version en ligne seulement)
   ajouter.py    ajout de modèles (images normalisées)
+  rendre_vues.py autres angles de chaque modèle, rendus depuis l'Atelier
   juge.py       export des paires pour un juge IA, import de ses votes
   simuler.py    test de bout en bout avec des calibreurs simulés
   static/       index.html (juger), stats.html (résultats), app.js, style.css
@@ -42,12 +43,28 @@ Données : `data/calibrage/` (hors dépôt) : `calibrage.sqlite` et `images/`. L
   (l'officielle, nos versions, ses versions abîmées).
 Une question de plus = une entrée dans `config.QUESTIONS`.
 
+## Vues et familles
+- **Vues.** Chaque modèle peut avoir plusieurs rendus : 3/4 (l'image d'origine), face, 3/4 gauche, profil, 3/4 dos.
+  Les deux modèles d'une paire sont **toujours montrés sous la même vue**, tirée au sort parmi celles qu'ils ont tous
+  les deux ; sinon c'est l'angle qui gagnerait, pas le modèle. Chaque vote garde sa vue (`votes.vue`, vide = 3/4).
+  Une répétition reprend la vue du vote d'origine. Une version abîmée n'a que les vues où son dégât se voit.
+- **Familles.** `elements.famille` (`brickheadz` par défaut, `objets`…) : une paire ne réunit que des modèles de la
+  même famille. Une tortue contre une BrickHeadz ne se compare pas.
+```
+.venv/bin/python -m calibrage.rendre_vues            # rend en local les vues manquantes, écrit data/calibrage/vues.json
+# en ligne : envoyer les nouvelles images et vues.json dans le dossier de données, puis dans le conteneur :
+python -m calibrage.rendre_vues --enregistrer /donnees/vues.json
+```
+Un même style de rendu partout : pour tester un autre style, on l'ajoute comme d'autres vues (`face_photo`…), jamais
+mélangé dans une même paire.
+
 ## Comment on réduit l'erreur humaine
 - **Plusieurs avis par paire.** 30 % des paires servies sont des paires déjà jugées par d'autres, jusqu'à 3 avis.
   Deux personnes qui jugent la même paire, c'est voulu.
 - **Répétitions** (8 %) : une paire déjà jugée par la même personne revient, côtés inversés. On mesure sa cohérence.
-- **Paires « or »** (7 %) : une officielle contre sa version abîmée (20 % de pièces enlevées ou recolorées).
-  La bonne réponse est connue, ça mesure l'attention.
+- **Paires « or »** (7 %) : une officielle contre sa version abîmée (pièces recolorées).
+  La bonne réponse est connue, ça mesure l'attention. Une version abîmée dont le dégât ne se voit pas (moins de 0,5 %
+  des pixels) est refusée à l'ajout ; un contrôle sur un modèle désactivé ne compte plus.
 - **Temps de réponse** : un vote en moins de 0,4 s est marqué « trop rapide ».
 - **Poids par calibreur** : il baisse en cas d'échec aux paires « or », d'incohérence, de désaccord fréquent avec la
   majorité ou de votes trop rapides. Les scores sont calculés avec ces poids.
