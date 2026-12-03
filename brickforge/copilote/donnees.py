@@ -82,12 +82,16 @@ def _pose_depuis(T_pos, T_ax, s, sign, spin, glisse):
     return R, T_pos - R @ s["pos"] + T_ax * glisse * 20.0
 
 
+VERSION = 2          # 2 : accroches dans le repère de la porteuse
+
+
 def accroches(parts: list[dict]) -> list[dict | None]:
     """Pour chaque pièce, dans l'ordre : son accroche sur une pièce déjà posée, ou None.
     {"sur": indice de la pièce porteuse, "point": son point (« M3 »), "mon": point de la pièce (« F1 »), "sens": ±1,
      "rot": rotation autour de l'axe (degrés), "glisse": glissement le long de l'axe (tenons), "liens": nombre de
      points reliés aux pièces déjà posées, "erreur": écart entre la pose reconstruite et la vraie (LDU)}.
-    La porteuse choisie est la pièce déjà posée qui partage le plus de points avec elle (la plus récente à égalité)."""
+    La porteuse choisie est la pièce déjà posée qui partage le plus de points avec elle (la plus récente à égalité).
+    Tout est exprimé dans le repère de la porteuse : tourner le modèle entier ne change aucune accroche."""
     ws = []                                   # (pièce, point nommé, position monde, axe monde)
     for i, p in enumerate(parts):
         R, t = geom.Rt(p["m"])
@@ -127,9 +131,13 @@ def accroches(parts: list[dict]) -> list[dict | None]:
         for l in liens:
             compte[l[0]] = compte.get(l[0], 0) + 1
         j = max(compte, key=lambda q: (compte[q], q))
-        R, t = geom.Rt(p["m"])
+        # tout dans le repère de la porteuse : l'accroche ne dépend plus de l'orientation du modèle dans le monde
+        Rw, tw = geom.Rt(p["m"])
+        Rp, tp = geom.Rt(parts[j]["m"])
+        R, t = Rp.T @ Rw, Rp.T @ (tw - tp)
         best = None
         for _, sj, xj, aj, s in (l for l in liens if l[0] == j):
+            xj, aj = Rp.T @ (xj - tp), Rp.T @ aj
             sign = 1.0 if (R @ s["axis"]) @ aj > 0 else -1.0
             R0 = geom.align(s["axis"], sign * aj)
             spin = _angle(R @ R0.T, aj)
@@ -179,16 +187,15 @@ def traduire(mpd: Path) -> dict:
             s["k"] -= k0 + dk
             for c in ("x", "z", "k"):
                 s[c] = geom.r2(s[c])
-    return {"fichier": mpd.stem, "set": mpd.parent.name, "pieces": seq, "inconnues": dict(inconnues),
+    return {"version": VERSION, "fichier": mpd.stem, "set": mpd.parent.name, "pieces": seq, "inconnues": dict(inconnues),
             "etapes": max((s["etape"] for s in seq), default=-1) + 1}
 
 
 def _un(mpd: Path):
     js = SORTIE / "sequences" / f"{mpd.parent.name}__{mpd.stem}.json"
     try:
-        if js.exists() and js.stat().st_mtime >= mpd.stat().st_mtime:      # déjà traduit : on relit (relance rapide)
-            d = json.loads(js.read_text())
-        else:
+        d = json.loads(js.read_text()) if js.exists() and js.stat().st_mtime >= mpd.stat().st_mtime else None
+        if d is None or d.get("version") != VERSION:                       # sinon déjà traduit : relance rapide
             d = traduire(mpd)
             js.write_text(json.dumps(d, ensure_ascii=False))
     except Exception as e:  # noqa: BLE001

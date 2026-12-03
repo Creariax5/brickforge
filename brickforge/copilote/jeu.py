@@ -36,10 +36,12 @@ from brickforge.ldlib import _find
 ROOT = Path(__file__).resolve().parents[2]
 SEQ = ROOT / "data" / "copilote" / "sequences"
 JEU = ROOT / "data" / "copilote" / "jeu"
-K = 48                 # pièces de contexte
+K = 96                 # pièces de contexte (les variantes à 48 prennent les 48 premières : même ordre)
 RECENTES = 8           # dont les dernières posées, toujours
 PORTEE = 32            # positions relatives bornées à ± 32 tenons / ± 48 plates
-CTX_T, REP_T = 6, 8
+CTX_T, REP_T = 7, 8     # contexte : pièce, couleur, x, y, z, orientation, porteuse (n° dans le contexte)
+SNAPS_MAX = 192         # points d'accroche décrits par leur géométrie (variante « points géométriques »)
+GENRES = ["creux", "tenon", "barre", "clip"]
 DIRS = ["haut", "bas", "avant", "arrière", "gauche", "droite"]
 ORIENTS = [f"{h}/{a}" for h in DIRS for a in DIRS if {h, a} not in ({"haut", "bas"}, {"avant", "arrière"}, {"gauche", "droite"}) and h != a]
 ROT_FINE = 5           # rotations libres : par pas de 5°
@@ -106,6 +108,7 @@ def questions(d: dict, voc: Vocab):
     tP = np.array([voc(f"P:{p['piece']}") for p in P])
     tC = np.array([voc(f"C:{p['couleur']}") for p in P])
     tO = np.array([voc(_orient(p)) for p in P])
+    PAR = [idx.get(p["accroche"]["sur"], -1) if "accroche" in p else -1 for p in P]
     x0, y0, z0 = voc("X:0"), voc("Y:0"), voc("Z:0")
     rows, hors = [], 0
     for i in range(1, n):
@@ -132,6 +135,11 @@ def questions(d: dict, voc: Vocab):
         c = row[1:1 + K * CTX_T].reshape(K, CTX_T)
         L = len(ctx)
         c[:L, 0], c[:L, 1], c[:L, 5] = tP[ctx], tC[ctx], tO[ctx]
+        rang = {int(q): s for s, q in enumerate(ctx)}
+        for s, q in enumerate(ctx):                                # les liens du graphe à l'intérieur du contexte
+            pq = PAR[q]
+            if pq >= 0 and pq in rang:
+                c[s, 6] = voc(f"S:{rang[pq]}")
         c[:L, 2] = x0 + np.clip(np.round(dlt[:, 0] * 2), -2 * PORTEE, 2 * PORTEE).astype(int)
         c[:L, 3] = y0 + np.clip(np.round(dlt[:, 1]), -48, 48).astype(int)
         c[:L, 4] = z0 + np.clip(np.round(dlt[:, 2] * 2), -2 * PORTEE, 2 * PORTEE).astype(int)
@@ -156,12 +164,40 @@ def _q(f):
     return questions(json.loads(Path(f).read_text()), _VOC)
 
 
+TEST_IMPOSE = {"41624-1"}     # le Mickey de la note 24 : jamais en entraînement ni en validation
+
+
 def _partie(fichier: str, bh_test: set) -> str:
     s = fichier.split("__")[0]
-    if s in bh_test:
+    if s in bh_test or s in TEST_IMPOSE:
         return "test"
     h = int(hashlib.sha1(s.encode()).hexdigest(), 16) % 100
     return "test" if h < 4 else "val" if h < 8 else "train"
+
+
+def tables_points(voc: Vocab) -> dict:
+    """Pour chaque jeton pièce : ses points d'accroche (jeton N:…) et leur géométrie (position/20, axe, genre, type)."""
+    from brickforge.atelier.engine import named_snaps
+    V = len(voc.mots)
+    tok = np.zeros((V, SNAPS_MAX), np.int32)
+    geo = np.zeros((V, SNAPS_MAX, 12), np.float32)
+    complet = np.zeros(V, bool)
+    for m in voc.mots:
+        if not m.startswith("P:"):
+            continue
+        i = voc(m)
+        try:
+            sn = named_snaps(m[2:])
+        except Exception:  # noqa: BLE001
+            continue
+        complet[i] = 0 < len(sn) <= SNAPS_MAX
+        for j, s in enumerate(sn[:SNAPS_MAX]):
+            tok[i, j] = voc(f"N:{s['name']}")
+            a = s["axis"] / (np.linalg.norm(s["axis"]) or 1)
+            g = [0.0] * 5
+            g[GENRES.index(s["kind"]) if s["kind"] in GENRES else 4] = 1.0
+            geo[i, j] = [*(s["pos"] / 20.0), *a, 1.0 if s["g"] == "M" else -1.0, *g]
+    return {"tok": tok, "geo": geo, "complet": complet}
 
 
 def construire(maxi: int | None = None, proc: int = 10) -> dict:
@@ -190,7 +226,8 @@ def construire(maxi: int | None = None, proc: int = 10) -> dict:
     JEU.mkdir(parents=True, exist_ok=True)
     voc.save(JEU / "vocab.json")
     (JEU / "quart.json").write_text(json.dumps(tables_quart(voc)))
-    stats = {"sets_test_brickheadz": sorted(bh_test), "vocab": len(voc.mots)}
+    np.savez_compressed(JEU / "points.npz", **tables_points(voc))
+    stats = {"sets_test_brickheadz": sorted(bh_test), "test_impose": sorted(TEST_IMPOSE), "vocab": len(voc.mots)}
     noms = {f.stem: str(f) for f in fichiers}
     with Pool(proc, initializer=_init, initargs=(voc,)) as pool:
         for part in ("train", "val", "test"):
