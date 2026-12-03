@@ -90,7 +90,12 @@ La base locale est la source : on ajoute, on rend les vues et on désactive en l
 (`GET /api/admin/inventaire`, empreintes sha256 des images) et n'envoie que la différence par l'API d'administration
 (`/api/admin/elements`, `/api/admin/vues`). Pas de SSH, pas de copie de base :
 - rien n'est supprimé en ligne et aucun vote n'est touché ; un élément qui n'existe qu'en ligne est laissé tel quel ;
-- on peut le relancer sans risque : la deuxième fois, il n'y a rien à envoyer.
+- on peut le relancer sans risque : la deuxième fois, il n'y a rien à envoyer ;
+- une image ou une vue **déjà jugée en ligne** n'est pas remplacée : ses votes portaient sur l'ancienne image. Pour un
+  modèle retouché, on l'ajoute sous un nouvel id (`notre-chef-v3`) et on désactive l'ancien ; `--remplacer-image`
+  force le remplacement (une retouche invisible, un défaut de rendu) ;
+- une seule personne publie à la fois, depuis une base locale à jour : sinon la dernière à publier écrase les
+  informations des modèles (sujet, famille…).
 
 Réglages dans `.env` à la racine du dépôt (jamais commité) : `CALIBRAGE_CLE_DISTANTE` (la clé `CALIBRAGE_ADMIN` du
 serveur) et, si besoin, `CALIBRAGE_DISTANT` (défaut : https://calibrage.claudeforge.app).
