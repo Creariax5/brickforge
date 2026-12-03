@@ -10,6 +10,14 @@ Chaque variante ne change qu'une chose par rapport à la référence (v0) :
   v6_pointeur    la porteuse est désignée par un pointeur sur le contexte
   v7_points_geo  les points d'accroche sont décrits par leur géométrie, et seuls les points qui existent sur la pièce
                  sont permis
+  v8_voxels      vision en voxels : les voisines deviennent une grille 3D (plein / dessus libre), lue par une
+                 convolution 3D, 64 jetons de plus
+  v9_graphe_pur  sans aucune position : seulement les pièces et les liens du graphe (la géométrie sert-elle ?)
+  v10_profond_etroit  largeur 256, 16 couches
+  v11_aux_masque on cache 15 % des voisines et le modèle doit aussi les deviner (tâche annexe, comme BERT)
+  v12_bruit      on retire au hasard 20 % des voisines (jamais la porteuse) : robustesse pour le builder
+  v13_combo      v4 + v5 + v6 + v7 + v8 ensemble
+  v14_combo_long v13 avec 90 min au lieu de 40
 Mesure finale (test, 1 000 questions tirées une fois pour toutes parmi celles dont la porteuse est dans les 96) :
   accroche_topk  pièce et couleur imposées, la bonne accroche dans les k premières (une question dont la porteuse est
                  hors des voisines de la variante compte comme ratée) ;
@@ -33,7 +41,7 @@ import torch.nn.functional as F
 CHAMPS = ["piece", "couleur", "porteuse", "son_point", "mon_point", "sens", "rotation", "glissement"]
 ORDRES = {"quoi": [0, 1, 2, 3, 4, 5, 6, 7], "ou": [2, 3, 0, 1, 4, 5, 6, 7]}
 BASE = {"d": 384, "couches": 8, "K": 48, "ordre": "quoi", "distances": False, "liens": False, "pointeur": False,
-        "points_geo": False, "drop": 0.1}
+        "points_geo": False, "voxels": False, "sans_position": False, "aux_masque": False, "bruit": False, "drop": 0.1}
 VARIANTES = {
     "v0_reference": {},
     "v1_gros": {"d": 512, "couches": 12},
@@ -43,7 +51,17 @@ VARIANTES = {
     "v5_liens": {"liens": True},
     "v6_pointeur": {"pointeur": True},
     "v7_points_geo": {"points_geo": True},
+    # deuxième série (nuit)
+    "v8_voxels": {"voxels": True},
+    "v9_graphe_pur": {"sans_position": True, "liens": True},
+    "v10_profond_etroit": {"d": 256, "couches": 16},
+    "v11_aux_masque": {"aux_masque": True},
+    "v12_bruit": {"bruit": True},
+    "v13_combo": {"distances": True, "liens": True, "pointeur": True, "points_geo": True, "voxels": True},
+    "v14_combo_long": {"distances": True, "liens": True, "pointeur": True, "points_geo": True, "voxels": True,
+                       "minutes": 90},
 }
+GRILLE = 16                    # vision en voxels : 16 × 16 × 16 cases (1 tenon × 1 plate × 1 tenon) autour de la dernière posée
 BORNES = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48]
 NEG = -1e4
 
@@ -80,6 +98,12 @@ class Tables:
         self.ptok = torch.from_numpy(p["tok"].astype(np.int64)).to(dev)
         self.pgeo = torch.from_numpy(p["geo"]).to(dev)
         self.pcomplet = torch.from_numpy(p["complet"]).to(dev)
+        if (jeu / "boites.npz").exists():
+            b = np.load(jeu / "boites.npz")
+            self.boite = torch.from_numpy(b["boite"]).to(dev)
+            self.bok = torch.from_numpy(b["ok"]).to(dev)
+            self.orient = torch.from_numpy(b["orient"]).to(dev)
+        self.inconnu = self.id["<inconnu>"]
 
 
 class Bloc(nn.Module):
@@ -107,8 +131,9 @@ class Modele(nn.Module):
         d, K = cfg["d"], cfg["K"]
         self.h = max(1, d // 64)
         self.K, self.ordre = K, ORDRES[cfg["ordre"]]
-        L = 1 + K + 1 + 7
-        self.pref = K + 2
+        self.nv = 64 if cfg["voxels"] else 0
+        L = 1 + K + self.nv + 1 + 7
+        self.pref = K + self.nv + 2
         self.tok = nn.Embedding(V, d)
         self.champ = nn.Embedding(6, d)
         self.pos = nn.Embedding(L, d)
@@ -130,17 +155,54 @@ class Modele(nn.Module):
         if cfg["points_geo"]:
             self.gq = nn.Linear(d, d)
             self.gmlp = nn.Sequential(nn.Linear(12, d), nn.GELU(), nn.Linear(d, d))
+        if cfg["voxels"]:
+            self.conv = nn.Sequential(nn.Conv3d(2, 32, 3, padding=1), nn.GELU(), nn.Conv3d(32, 64, 4, stride=2, padding=1),
+                                      nn.GELU(), nn.Conv3d(64, d, 4, stride=2, padding=1))
+            c = (torch.arange(GRILLE) - GRILLE // 2 + 0.5)
+            self.register_buffer("centres", torch.stack(torch.meshgrid(c, c, c, indexing="ij"), -1).view(-1, 3), persistent=False)
+        if cfg["aux_masque"]:
+            self.aux = True
         for e in (self.tok, self.champ, self.pos):
             nn.init.normal_(e.weight, std=0.02)
 
-    def forward(self, ctx, rep):
+    def grille(self, ctx):
+        """Les voisines en voxels (boîtes) : canal 0 plein, canal 1 la couche juste au-dessus (où l'on peut poser)."""
+        T, n, K = self.T, ctx.shape[0], ctx.shape[1]
+        P = ctx[:, :, 0]
+        B = T.boite[P]                                                       # (n, K, 6) LDU, repère de la pièce
+        R = T.orient[ctx[:, :, 5]]                                           # (n, K, 3, 3)
+        lo, hi = B[..., :3], B[..., 3:]
+        coins = torch.stack([torch.where(torch.tensor(m, device=B.device, dtype=torch.bool), hi, lo)
+                             for m in ((0, 0, 0), (0, 0, 1), (0, 1, 0), (0, 1, 1), (1, 0, 0), (1, 0, 1), (1, 1, 0), (1, 1, 1))], 2)
+        w = torch.einsum("nkij,nkcj->nkci", R, coins)                        # (n, K, 8, 3)
+        w = w * torch.tensor([1 / 20, -1 / 8, 1 / 20], device=w.device)
+        org = torch.stack([T.val[0][ctx[:, :, 2]], T.val[1][ctx[:, :, 3]] / 0.4, T.val[2][ctx[:, :, 4]]], -1)
+        mn, mx = w.min(2).values + org[:, :, None, :][:, :, 0], w.max(2).values + org[:, :, None, :][:, :, 0]
+        ok = (T.bok[P] & (P != 0))[..., None]
+        cen = self.centres                                                    # (G³, 3)
+        dedans = ((cen[None, None] > mn[:, :, None]) & (cen[None, None] < mx[:, :, None])).all(-1) & ok
+        plein = dedans.any(1).float()
+        haut = mx.clone(); haut[..., 1] = mx[..., 1] + 1; bas = mn.clone(); bas[..., 1] = mx[..., 1]
+        dessus = ((cen[None, None] > bas[:, :, None]) & (cen[None, None] < haut[:, :, None])).all(-1) & ok
+        dessus = dessus.any(1).float() * (1 - plein)
+        G = GRILLE
+        return torch.stack([plein, dessus], 1).view(n, 2, G, G, G)
+
+    def forward(self, ctx, rep, retour_ctx=False):
         """ctx (n, K, 7) ; rep (n, 8) dans l'ordre de la variante ; renvoie les logits (n, 8, V)."""
         n, K, T = ctx.shape[0], self.K, self.T
         c6 = ctx[:, :, :6]
+        if self.cfg["sans_position"]:
+            c6 = c6.clone()
+            c6[:, :, 2:5] = 0
         hc = (self.tok(c6) + self.champ.weight).sum(2) * (c6[:, :, :1] != 0)
         bos = self.tok.weight[T.id["<bos>"]].expand(n, 1, -1)
         sep = self.tok.weight[T.id["<sep>"]].expand(n, 1, -1)
-        h = torch.cat([bos, hc, sep, self.tok(rep[:, :-1])], 1) + self.pos.weight
+        morceaux = [bos, hc]
+        if self.nv:
+            g = self.conv(self.grille(ctx).to(hc.dtype))                       # (n, d, 4, 4, 4)
+            morceaux.append(g.flatten(2).transpose(1, 2))
+        h = torch.cat(morceaux + [sep, self.tok(rep[:, :-1])], 1) + self.pos.weight
         masque = self.masque.expand(n, self.h, -1, -1)
         if self.cfg["distances"] or self.cfg["liens"]:
             masque = masque.clone()
@@ -159,6 +221,8 @@ class Modele(nn.Module):
             h = b(h, masque)
         hr = self.fin(h[:, -8:])
         logits = self.tete(hr).float()
+        if retour_ctx:
+            self._hctx = self.tete(self.fin(h[:, 1:1 + K])).float()
         o = self.ordre
         if self.cfg["pointeur"]:
             k = o.index(2)
@@ -221,10 +285,26 @@ class Donnees:
 AUTOCAST = True
 
 
-def perte(model, c, r):
+def perte(model, c, r, entrainement=False):
+    cfg, T = model.cfg, model.T
+    aux = entrainement and cfg["aux_masque"]
+    if entrainement and (cfg["bruit"] or aux):
+        o = model.ordre
+        slot = (r[:, o.index(2)] - T.S0)[:, None]
+        k = torch.arange(c.shape[1], device=c.device)[None]
+        tire = (torch.rand(c.shape[:2], device=c.device) < (0.2 if cfg["bruit"] else 0.15)) & (k != slot) & (c[:, :, 0] != 0)
+        c = c.clone()
+        if cfg["bruit"]:
+            c[tire] = 0                                       # la voisine disparaît
+        else:
+            vrai = c[:, :, 0].clone()
+            c[:, :, 0] = torch.where(tire, torch.full_like(vrai, T.inconnu), vrai)   # la pièce est cachée
     with torch.autocast(c.device.type, dtype=torch.bfloat16, enabled=AUTOCAST):
-        lg = model(c, r)
-    return F.cross_entropy(lg.reshape(-1, lg.shape[-1]), r.reshape(-1)), lg
+        lg = model(c, r, retour_ctx=aux)
+    l = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), r.reshape(-1))
+    if aux and tire.any():
+        l = l + 0.5 * F.cross_entropy(model._hctx[tire], vrai[tire])
+    return l, lg
 
 
 @torch.no_grad()
@@ -298,6 +378,7 @@ def evaluer_test(model, jeu, T, cfg, dev, n=1000):
 def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, lr: float, mesure_tous: int):
     dev = appareil()
     cfg = dict(BASE, **VARIANTES[variante])
+    minutes = cfg.pop("minutes", minutes)
     T = Tables(jeu, dev)
     o = ORDRES[cfg["ordre"]]
     tr = Donnees(jeu, "train", T, cfg["K"], o, dev)
@@ -316,7 +397,7 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
         f = min(1.0, s / 500) * (0.5 * (1 + math.cos(math.pi * min(1.0, s / pas))) if pas < 10 ** 9 else 1.0)
         for g in opt.param_groups:
             g["lr"] = lr * max(f, 0.02)
-        l, _ = perte(model, *tr.lot(lot, rng))
+        l, _ = perte(model, *tr.lot(lot, rng), entrainement=True)
         opt.zero_grad(set_to_none=True)
         l.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
