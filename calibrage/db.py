@@ -115,15 +115,22 @@ def empreinte(nom):
 
 
 def inventaire(con):
-    """{id: {type, sujet, parent, meta, famille, actif, image: empreinte, vues: {vue: empreinte}}} : de quoi comparer
-    deux bases (locale et en ligne) sans rien transférer d'autre."""
+    """{id: {type, sujet, parent, meta, famille, actif, image: empreinte, vues: {vue: empreinte}, votes: {vue: n}}} : de
+    quoi comparer deux bases (locale et en ligne) sans rien transférer d'autre. votes compte les votes humains où
+    l'élément apparaît, par vue (vue par défaut comprise) : une image déjà jugée ne doit pas changer en silence."""
     out = {}
     for r in con.execute("SELECT * FROM elements"):
         out[r["id"]] = {"type": r["type"], "sujet": r["sujet"], "parent": r["parent"], "meta": json.loads(r["meta"] or "{}"),
-                        "famille": r["famille"], "actif": r["actif"], "image": empreinte(r["image"]), "vues": {}}
+                        "famille": r["famille"], "actif": r["actif"], "image": empreinte(r["image"]), "vues": {},
+                        "votes": {}}
     for r in con.execute("SELECT element, vue, image FROM vues"):
         if r["element"] in out:
             out[r["element"]]["vues"][r["vue"]] = empreinte(r["image"])
+    for r in con.execute("SELECT el, COALESCE(vue, ?) AS v, COUNT(*) AS n FROM "
+                         "(SELECT a AS el, vue FROM votes UNION ALL SELECT b, vue FROM votes) GROUP BY el, v",
+                         (config.VUE_DEFAUT,)):
+        if r["el"] in out:
+            out[r["el"]]["votes"][r["v"]] = r["n"]
     return out
 
 

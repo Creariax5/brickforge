@@ -7,6 +7,8 @@ Pourquoi : les rendus se font en local (il faut l'Atelier et LDraw), le serveur 
 copier des fichiers et de lancer des commandes sur le serveur, on compare les deux inventaires (empreintes des images)
 et on envoie seulement la différence, par l'API d'administration. Rien n'est jamais supprimé en ligne, aucun vote
 n'est touché ; un élément qui n'existe qu'en ligne est signalé et laissé tel quel. On peut relancer autant qu'on veut.
+Une image (ou une vue) qui a déjà des votes en ligne n'est pas remplacée : ces votes portaient sur l'ancienne image.
+Mieux vaut un nouvel id (notre-chef-v3) ; --remplacer-image force le remplacement.
 
 Réglages (variables d'environnement, ou fichier .env à la racine du dépôt) :
   CALIBRAGE_DISTANT          adresse du calibrage en ligne (défaut : https://calibrage.claudeforge.app)
@@ -58,35 +60,48 @@ def _b64(nom):
     return base64.b64encode((config.IMAGES / nom).read_bytes()).decode()
 
 
-def differences(local, distant, reactiver=False):
+def _votes(d, vue):
+    """Votes en ligne sur cette vue de l'élément ; None si le serveur ne le dit pas (ancienne version) : on suppose oui."""
+    return None if "votes" not in d else d["votes"].get(vue, 0)
+
+
+def differences(local, distant, reactiver=False, remplacer=False):
     """Ce qu'il faut envoyer : éléments (nouveaux, image ou informations changées) et vues (nouvelles ou changées).
     Un élément désactivé en ligne et actif en local n'est pas réactivé (sauf reactiver) : une désactivation en ligne est
-    voulue (contrôle cassé…), alors qu'une base locale peut simplement être en retard. Il est rendu dans `bloques`."""
+    voulue (contrôle cassé…), alors qu'une base locale peut simplement être en retard. Il est rendu dans `bloques`.
+    Une image ou une vue changée qui a déjà des votes en ligne n'est pas envoyée (sauf remplacer) : rendue dans
+    `proteges` [(id, vue, nombre de votes)]."""
     champs = ("type", "sujet", "parent", "meta", "famille", "actif")
-    elements, vues, seulement_en_ligne, bloques = [], [], sorted(set(distant) - set(local)), []
+    elements, vues, seulement_en_ligne, bloques, proteges = [], [], sorted(set(distant) - set(local)), [], []
     for i, e in local.items():
         d = distant.get(i)
         if d is not None and not d["actif"] and e["actif"] and not reactiver:
             bloques.append(i)
             continue
         image = d is None or d["image"] != e["image"]
+        if image and d is not None and not remplacer and _votes(d, config.VUE_DEFAUT) != 0:
+            proteges.append((i, config.VUE_DEFAUT, _votes(d, config.VUE_DEFAUT)))
+            image = False
         infos = d is not None and any(e[c] != d[c] for c in champs)
         if image or infos:
             elements.append((i, image))
         for vue, h in e["vues"].items():
             if d is None or (d["vues"].get(vue) != h):
+                if d is not None and vue in d["vues"] and not remplacer and _votes(d, vue) != 0:
+                    proteges.append((i, vue, _votes(d, vue)))
+                    continue
                 vues.append((i, vue))
-    return elements, vues, seulement_en_ligne, bloques
+    return elements, vues, seulement_en_ligne, bloques, proteges
 
 
-def publier(essai=False, reactiver=False):
+def publier(essai=False, reactiver=False, remplacer=False):
     dist = Distant()
     with db.session() as con:
         local = db.inventaire(con)
         images = {r["id"]: r["image"] for r in con.execute("SELECT id, image FROM elements")}
         fichiers_vues = {(r["element"], r["vue"]): r["image"] for r in con.execute("SELECT element, vue, image FROM vues")}
     distant = dist.appel("/api/admin/inventaire")["elements"]
-    elements, vues, seulement, bloques = differences(local, distant, reactiver)
+    elements, vues, seulement, bloques, proteges = differences(local, distant, reactiver, remplacer)
     print(f"en ligne : {len(distant)} éléments ; à envoyer : {len(elements)} éléments, {len(vues)} vues")
     for i, image in elements:
         print("  élément", i, "(image)" if image else "(informations)")
@@ -98,6 +113,10 @@ def publier(essai=False, reactiver=False):
     if bloques:
         print(f"  {len(bloques)} élément(s) désactivé(s) en ligne mais actif(s) ici, laissés désactivés"
               " (--reactiver pour les rallumer) :", ", ".join(bloques[:10]))
+    if proteges:
+        print(f"  {len(proteges)} image(s) changée(s) ici mais déjà jugée(s) en ligne, laissées telles quelles"
+              " (nouvel id conseillé, ou --remplacer-image) :",
+              ", ".join(f"{i} [{v}, {'?' if n is None else n} votes]" for i, v, n in proteges[:10]))
     if essai or not (elements or vues):
         return
     # les éléments d'abord (une vue a besoin de son élément), parents avant versions abîmées
@@ -115,7 +134,7 @@ def publier(essai=False, reactiver=False):
         lot = [{"element": i, "vue": v, "image_base64": _b64(fichiers_vues[(i, v)])} for i, v in vues[k:k + PAQUET]]
         dist.appel("/api/admin/vues", {"vues": lot})
     with db.session() as con:
-        reste = differences(db.inventaire(con), dist.appel("/api/admin/inventaire")["elements"], reactiver)
+        reste = differences(db.inventaire(con), dist.appel("/api/admin/inventaire")["elements"], reactiver, remplacer)
     print("fait." if not (reste[0] or reste[1]) else f"il reste des différences : {reste[0][:5]} {reste[1][:5]}")
 
 
@@ -123,8 +142,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--essai", action="store_true", help="montrer sans envoyer")
     p.add_argument("--reactiver", action="store_true", help="rallumer en ligne les éléments désactivés là-bas mais actifs ici")
+    p.add_argument("--remplacer-image", action="store_true",
+                   help="remplacer en ligne une image ou une vue qui a déjà des votes (ils portaient sur l'ancienne)")
     a = p.parse_args()
-    publier(a.essai, a.reactiver)
+    publier(a.essai, a.reactiver, a.remplacer_image)
 
 
 if __name__ == "__main__":
