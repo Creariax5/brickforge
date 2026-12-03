@@ -151,10 +151,8 @@ Dans la console Google, le client OAuth doit autoriser l'URI `https://calibrage.
 
 **Données** : `/home/deploy/brickforge-data/calibrage/` sur le serveur (`calibrage.sqlite` + `images/`), hors dépôt.
 Ce sont des données de recherche : on ne supprime pas de votes, on désactive un modèle (`--desactiver`).
-Pour envoyer le jeu de départ depuis un poste où il existe (Lab arrêté, pour que la base soit complète) :
-```
-rsync -av data/calibrage/ deploy@claudeforge.app:/home/deploy/brickforge-data/calibrage/
-```
+Le code se déploie seul à la fusion, mais pas les images (hors dépôt) : nouveaux modèles, vues et désactivations
+partent avec `python -m calibrage.publier` (voir « Mettre en ligne : une seule commande »). Pas de rsync ni de SSH.
 Sauvegarde : `sqlite3 calibrage.sqlite ".backup calibrage-AAAA-MM-JJ.sqlite"`.
 
 **Lire les résultats (équipe IA)** : se connecter avec un compte lecteur, puis `/stats`, ou télécharger tout :
