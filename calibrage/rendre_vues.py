@@ -11,7 +11,8 @@ Pour une version abîmée, une vue n'est gardée que si le dégât s'y voit (ajo
 ne mesurerait rien sous cette vue.
 Le modèle de l'Atelier se lit dans meta.modele, sinon l'id d'une version abîmée (« abime-couleurs-X » ->
 « cal-ab-couleurs-X »), sinon meta.official (« 41624-1:0 » -> « cal-41624-1-0 »).
-Le serveur en ligne n'a pas l'Atelier : on rend en local, on envoie images/ et vues.json, puis --enregistrer.
+Le serveur en ligne n'a pas l'Atelier : on rend en local, puis --publier (ou python -m calibrage.publier) envoie ce
+qui manque en ligne par l'API d'administration. --enregistrer reste pour une copie de fichiers faite à la main.
 """
 import argparse
 import json
@@ -62,6 +63,7 @@ def main():
     p.add_argument("--ids", nargs="*")
     p.add_argument("--refaire", action="store_true")
     p.add_argument("--enregistrer", help="vues.json produit en local : seulement l'inscrire dans la base")
+    p.add_argument("--publier", action="store_true", help="envoyer ensuite au calibrage en ligne (calibrage.publier)")
     a = p.parse_args()
     if a.enregistrer:
         lignes = json.loads(Path(a.enregistrer).read_text())
@@ -109,6 +111,9 @@ def main():
         tmp.unlink(missing_ok=True)
     (config.DOSSIER / "vues.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1))
     print(f"{len(sortie)} vues ; liste dans {config.DOSSIER / 'vues.json'}")
+    if a.publier:
+        from .publier import publier
+        publier()
 
 
 if __name__ == "__main__":

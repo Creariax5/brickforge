@@ -31,6 +31,7 @@ calibrage/
   auth.py       connexion Google et droits (version en ligne seulement)
   ajouter.py    ajout de modèles (images normalisées)
   rendre_vues.py autres angles de chaque modèle, rendus depuis l'Atelier
+  publier.py    envoie au calibrage en ligne ce qui manque (modèles, vues, désactivations)
   juge.py       export des paires pour un juge IA, import de ses votes
   simuler.py    test de bout en bout avec des calibreurs simulés
   static/       index.html (juger), stats.html (résultats), app.js, style.css
@@ -51,9 +52,7 @@ Une question de plus = une entrée dans `config.QUESTIONS`.
 - **Familles.** `elements.famille` (`brickheadz` par défaut, `objets`…) : une paire ne réunit que des modèles de la
   même famille. Une tortue contre une BrickHeadz ne se compare pas.
 ```
-.venv/bin/python -m calibrage.rendre_vues            # rend en local les vues manquantes, écrit data/calibrage/vues.json
-# en ligne : envoyer les nouvelles images et vues.json dans le dossier de données, puis dans le conteneur :
-python -m calibrage.rendre_vues --enregistrer /donnees/vues.json
+.venv/bin/python -m calibrage.rendre_vues --publier  # rend en local les vues manquantes et les met en ligne
 ```
 Un même style de rendu partout : pour tester un autre style, on l'ajoute comme d'autres vues (`face_photo`…), jamais
 mélangé dans une même paire.
@@ -79,8 +78,23 @@ rien changer d'autre.
 .venv/bin/python -m calibrage.ajouter manifeste.json
 .venv/bin/python -m calibrage.ajouter --desactiver notre-chef-v1     # le retirer des paires, ses votes restent
 ```
-En ligne, la même chose passe par `POST /api/admin/elements` (images en base64, en-tête `X-Cle-Admin`).
 Convention de rendu : Atelier, `render(views="3/4", size=600)`.
+
+### Mettre en ligne : une seule commande
+La base locale est la source : on ajoute, on rend les vues et on désactive en local, puis :
+```
+.venv/bin/python -m calibrage.publier --essai   # ce qui partirait
+.venv/bin/python -m calibrage.publier           # l'envoyer
+```
+(ou `--publier` à la fin de `ajouter` et de `rendre_vues`). Le script compare l'inventaire local et celui du serveur
+(`GET /api/admin/inventaire`, empreintes sha256 des images) et n'envoie que la différence par l'API d'administration
+(`/api/admin/elements`, `/api/admin/vues`). Pas de SSH, pas de copie de base :
+- rien n'est supprimé en ligne et aucun vote n'est touché ; un élément qui n'existe qu'en ligne est laissé tel quel ;
+- on peut le relancer sans risque : la deuxième fois, il n'y a rien à envoyer.
+
+Réglages dans `.env` à la racine du dépôt (jamais commité) : `CALIBRAGE_CLE_DISTANTE` (la clé `CALIBRAGE_ADMIN` du
+serveur) et, si besoin, `CALIBRAGE_DISTANT` (défaut : https://calibrage.claudeforge.app).
+
 
 ## Mesurer un juge IA
 ```
@@ -137,10 +151,8 @@ Dans la console Google, le client OAuth doit autoriser l'URI `https://calibrage.
 
 **Données** : `/home/deploy/brickforge-data/calibrage/` sur le serveur (`calibrage.sqlite` + `images/`), hors dépôt.
 Ce sont des données de recherche : on ne supprime pas de votes, on désactive un modèle (`--desactiver`).
-Pour envoyer le jeu de départ depuis un poste où il existe (Lab arrêté, pour que la base soit complète) :
-```
-rsync -av data/calibrage/ deploy@claudeforge.app:/home/deploy/brickforge-data/calibrage/
-```
+Le code se déploie seul à la fusion, mais pas les images (hors dépôt) : nouveaux modèles, vues et désactivations
+partent avec `python -m calibrage.publier` (voir « Mettre en ligne : une seule commande »). Pas de rsync ni de SSH.
 Sauvegarde : `sqlite3 calibrage.sqlite ".backup calibrage-AAAA-MM-JJ.sqlite"`.
 
 **Lire les résultats (équipe IA)** : se connecter avec un compte lecteur, puis `/stats`, ou télécharger tout :

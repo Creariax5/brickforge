@@ -86,6 +86,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("manifeste", nargs="?")
     p.add_argument("--desactiver", nargs="*", default=[])
+    p.add_argument("--publier", action="store_true", help="envoyer ensuite au calibrage en ligne (calibrage.publier)")
     a = p.parse_args()
     if a.manifeste:
         ajouter(Path(a.manifeste))
@@ -94,3 +95,6 @@ if __name__ == "__main__":
             for i in a.desactiver:
                 con.execute("UPDATE elements SET actif=0 WHERE id=?", (i,))
                 print("désactivé", i)
+    if a.publier:
+        from .publier import publier
+        publier()

@@ -1,4 +1,5 @@
 """Base SQLite. Le schéma reste simple et portable (PostgreSQL plus tard si besoin)."""
+import hashlib
 import json
 import secrets
 import sqlite3
@@ -105,6 +106,25 @@ def ajouter_element(con, id, image, type, sujet=None, parent=None, meta=None, ac
 def ajouter_vue(con, element, vue, image):
     con.execute("INSERT INTO vues(element, vue, image) VALUES (?,?,?) ON CONFLICT(element, vue) DO UPDATE SET image=excluded.image",
                 (element, vue, image))
+
+
+def empreinte(nom):
+    """sha256 d'une image du dossier IMAGES (None si absente)."""
+    f = config.IMAGES / nom
+    return hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None
+
+
+def inventaire(con):
+    """{id: {type, sujet, parent, meta, famille, actif, image: empreinte, vues: {vue: empreinte}}} : de quoi comparer
+    deux bases (locale et en ligne) sans rien transférer d'autre."""
+    out = {}
+    for r in con.execute("SELECT * FROM elements"):
+        out[r["id"]] = {"type": r["type"], "sujet": r["sujet"], "parent": r["parent"], "meta": json.loads(r["meta"] or "{}"),
+                        "famille": r["famille"], "actif": r["actif"], "image": empreinte(r["image"]), "vues": {}}
+    for r in con.execute("SELECT element, vue, image FROM vues"):
+        if r["element"] in out:
+            out[r["element"]]["vues"][r["vue"]] = empreinte(r["image"])
+    return out
 
 
 def vues_par_element(con):
