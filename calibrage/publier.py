@@ -58,12 +58,17 @@ def _b64(nom):
     return base64.b64encode((config.IMAGES / nom).read_bytes()).decode()
 
 
-def differences(local, distant):
-    """Ce qu'il faut envoyer : éléments (nouveaux, image ou informations changées) et vues (nouvelles ou changées)."""
+def differences(local, distant, reactiver=False):
+    """Ce qu'il faut envoyer : éléments (nouveaux, image ou informations changées) et vues (nouvelles ou changées).
+    Un élément désactivé en ligne et actif en local n'est pas réactivé (sauf reactiver) : une désactivation en ligne est
+    voulue (contrôle cassé…), alors qu'une base locale peut simplement être en retard. Il est rendu dans `bloques`."""
     champs = ("type", "sujet", "parent", "meta", "famille", "actif")
-    elements, vues, seulement_en_ligne = [], [], sorted(set(distant) - set(local))
+    elements, vues, seulement_en_ligne, bloques = [], [], sorted(set(distant) - set(local)), []
     for i, e in local.items():
         d = distant.get(i)
+        if d is not None and not d["actif"] and e["actif"] and not reactiver:
+            bloques.append(i)
+            continue
         image = d is None or d["image"] != e["image"]
         infos = d is not None and any(e[c] != d[c] for c in champs)
         if image or infos:
@@ -71,17 +76,17 @@ def differences(local, distant):
         for vue, h in e["vues"].items():
             if d is None or (d["vues"].get(vue) != h):
                 vues.append((i, vue))
-    return elements, vues, seulement_en_ligne
+    return elements, vues, seulement_en_ligne, bloques
 
 
-def publier(essai=False):
+def publier(essai=False, reactiver=False):
     dist = Distant()
     with db.session() as con:
         local = db.inventaire(con)
         images = {r["id"]: r["image"] for r in con.execute("SELECT id, image FROM elements")}
         fichiers_vues = {(r["element"], r["vue"]): r["image"] for r in con.execute("SELECT element, vue, image FROM vues")}
     distant = dist.appel("/api/admin/inventaire")["elements"]
-    elements, vues, seulement = differences(local, distant)
+    elements, vues, seulement, bloques = differences(local, distant, reactiver)
     print(f"en ligne : {len(distant)} éléments ; à envoyer : {len(elements)} éléments, {len(vues)} vues")
     for i, image in elements:
         print("  élément", i, "(image)" if image else "(informations)")
@@ -90,6 +95,9 @@ def publier(essai=False):
             print("  vue", i, v)
     if seulement:
         print(f"  {len(seulement)} élément(s) seulement en ligne, laissés tels quels :", ", ".join(seulement[:10]))
+    if bloques:
+        print(f"  {len(bloques)} élément(s) désactivé(s) en ligne mais actif(s) ici, laissés désactivés"
+              " (--reactiver pour les rallumer) :", ", ".join(bloques[:10]))
     if essai or not (elements or vues):
         return
     # les éléments d'abord (une vue a besoin de son élément), parents avant versions abîmées
@@ -106,14 +114,17 @@ def publier(essai=False):
     for k in range(0, len(vues), PAQUET):
         lot = [{"element": i, "vue": v, "image_base64": _b64(fichiers_vues[(i, v)])} for i, v in vues[k:k + PAQUET]]
         dist.appel("/api/admin/vues", {"vues": lot})
-    reste = differences(db.inventaire(db.connecter()), dist.appel("/api/admin/inventaire")["elements"])
+    with db.session() as con:
+        reste = differences(db.inventaire(con), dist.appel("/api/admin/inventaire")["elements"], reactiver)
     print("fait." if not (reste[0] or reste[1]) else f"il reste des différences : {reste[0][:5]} {reste[1][:5]}")
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--essai", action="store_true", help="montrer sans envoyer")
-    publier(p.parse_args().essai)
+    p.add_argument("--reactiver", action="store_true", help="rallumer en ligne les éléments désactivés là-bas mais actifs ici")
+    a = p.parse_args()
+    publier(a.essai, a.reactiver)
 
 
 if __name__ == "__main__":

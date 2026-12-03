@@ -257,6 +257,9 @@ def stats(request: Request):
 
 # --- administration : clé dans l'en-tête X-Cle-Admin, ou compte Google admin (lecteur pour l'export) ---
 
+EXTENSIONS = ("png", "jpg", "jpeg", "webp")
+
+
 @app.post("/api/admin/elements")
 def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
     """corps : {elements: [{id, type, sujet?, parent?, meta?, famille?, actif?, image_base64?, extension?}]}
@@ -265,8 +268,11 @@ def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str =
     ajoutes = []
     with db.session() as con:
         for e in corps.get("elements", []):
-            if not re.fullmatch(r"[\w.-]+", e["id"]):
+            # pas d'id « . » ni « .. », extension connue : le fichier reste dans IMAGES
+            if not re.fullmatch(r"\w[\w.-]*", e["id"]):
                 raise HTTPException(400, f"id invalide : {e['id']}")
+            if e.get("extension", "png") not in EXTENSIONS:
+                raise HTTPException(400, f"extension invalide : {e.get('extension')}")
             if e.get("image_base64"):
                 nom = f"{e['id']}.{e.get('extension', 'png')}"
                 (config.IMAGES / nom).write_bytes(base64.b64decode(e["image_base64"]))
