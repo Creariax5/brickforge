@@ -32,11 +32,15 @@ C'est ce que fait notre copilote avec la porteuse et les points d'accroche. La d
 ## Ce qui marche chez eux, et ce qui ne marche pas
 ![Validité](/research/assets/30-validite.png)
 
-- **Connexions** : avec le graphe, 94 à 97 pièces sur 100 restent accrochées, contre 32 à 50 en positions brutes.
-- **Collisions** : la vraie limite. Après **16 à 19 pièces**, une pièce en traverse une autre, graphe ou pas.
-- **Taille du modèle** : passer de 0,6 à 14 milliards de paramètres change peu. Ils concluent que la capacité n'est pas ce qui manque.
-- **Pré-entraînement** sur tous les modèles, puis affinage : ça aide nettement.
-- Leurs pistes pour la suite : guider le décodage à l'inférence, et mieux faire comprendre l'espace au modèle.
+- **Connexions** : avec le graphe, 94 à 97 pièces sur 100 restent accrochées, contre 32 à 50 en positions brutes (échantillonnage nucleus).
+- **Collisions** : la vraie limite. Après **16 à 19 pièces**, une pièce en traverse une autre. Sur ce point, le graphe ne fait **pas mieux que les positions brutes**, plutôt un peu moins bien (14B : 19,1 contre 22,4). Le graphe règle les connexions, pas l'espace.
+- **Les collisions ne sont vérifiées qu'à l'évaluation**, jamais pendant la génération : le modèle tire ses pièces librement. Guider le décodage est leur premier travail futur.
+- **En texte → modèle, 23 % des poses sont invalides**, même à 14B.
+- **Taille du modèle** : de 0,6 à 14 milliards de paramètres, la perplexité s'améliore régulièrement, mais la qualité visuelle non (le 1,7B bat le 14B sur une mesure). Ils y voient un **décalage entre l'objectif d'entraînement et la tâche**, et citent le post-entraînement (récompense, préférences) comme « fort potentiel », non exploré.
+- **Pré-entraînement** sur tous les modèles, puis affinage : ça aide, modestement (perplexité 1,266 contre 1,298 sans, pour le 14B). Diviser les données de pré-entraînement par deux coûte moins que de s'en passer.
+- **Connecteurs appris par cœur** : le modèle reçoit le nom du connecteur et doit mémoriser sa position sur chaque pièce ; ils notent que ça ne se généralise pas à de nouvelles pièces.
+- **Ce qu'ils ne font pas** : partir d'une image, imposer un style, tester la stabilité (seulement connexions et collisions), dépasser 100 pièces, imposer une liste de pièces, évaluer avec des humains (seulement VQAScore, PE et SigLIP 2 entre rendu et texte).
+- Les ordres d'entraînement sont des **arbres couvrants tirés au hasard** (racine arbitraire), pas l'ordre officiel des notices.
 
 ## BrickFlow : d'une image à un modèle
 - **ProcBrick** génère des modèles au hasard : on part d'une pièce, on en accroche une autre sur un connecteur compatible, on refuse si ça entre en collision, cent fois. Les modèles ne ressemblent à rien, mais ils sont **tous valides**.
@@ -52,7 +56,19 @@ C'est ce que fait notre copilote avec la porteuse et les points d'accroche. La d
 | **ProcBrick (BrickFlow)** | 100 M modèles de 100 pièces, 19,4 Gio | ✅ libre, MIT | **Téléchargement en cours sur le Mac** (avec l'atlas et l'évaluation, environ 22 Gio) |
 | ProcBrick, images | 1 M rendus, 100,5 Gio | ✅ libre, MIT | Plus tard, pour le copilote conditionné par image |
 | Connecteurs annotés de BrickNet | toute la bibliothèque LDraw | ✅ MIT, dans leur code | Comparer avec nos points d'accroche |
-| BrickNet (humains) | 320 808 modèles | ⚠️ formulaire : recherche académique, adresse institutionnelle, pas de redistribution | À demander nous-mêmes si on remplit les conditions |
+| BrickNet (humains) | 320 808 modèles | ⚠️ formulaire : recherche académique, adresse institutionnelle, pas de redistribution | **Accès demandé le 4 décembre** |
+
+## Où on peut faire mieux, sans refaire
+| Leur limite | Notre réponse |
+|---|---|
+| Collisions vers la 19ᵉ pièce, rien pendant la génération | buildcheck à chaque pose : accroches en collision interdites, retour en arrière si bloqué |
+| Pas de post-entraînement | récompense = buildcheck + juge appris sur les votes du calibrage + ressemblance à l'image |
+| Connecteurs appris par cœur | pointeur sur les points réels de la porteuse, décrits par leur géométrie |
+| Texte seul, pas de style | image de concept, style BrickHeadz, volume comparé à la vraie LEGO |
+| Pas de stabilité | stabilité ajoutée à buildcheck |
+| 0,6 à 14 milliards de paramètres | 17 M : des centaines d'essais possibles |
+
+Notre point faible reste **les données** (1 536 modèles OMR contre 320 808) : ProcBrick puis OMR, et l'accès à BrickNet (demandé le 4 décembre).
 
 ## Ce qu'on retient
 - **Notre approche par accroches est la bonne** : c'est celle qui tient les connexions chez eux.
@@ -64,4 +80,5 @@ C'est ce que fait notre copilote avec la porteuse et les points d'accroche. La d
 1. Finir le téléchargement de ProcBrick et convertir ses arbres dans notre format (porteuse + accroche).
 2. Comparer leurs connecteurs à nos points d'accroche sur les pièces les plus fréquentes.
 3. Série 4 : pré-entraînement ProcBrick puis OMR, contre OMR seul, à temps égal.
-4. Décider ensemble si on demande l'accès à BrickNet.
+4. Accès à BrickNet demandé le 4 décembre : préparer la conversion pour l'intégrer dès réception.
+5. Mesurer comme eux le nombre de pièces posées avant la première collision, avec et sans buildcheck pendant la génération.
