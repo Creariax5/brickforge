@@ -18,6 +18,10 @@ Chaque variante ne change qu'une chose par rapport à la référence (v0) :
   v12_bruit      on retire au hasard 20 % des voisines (jamais la porteuse) : robustesse pour le builder
   v13_combo      v4 + v5 + v6 + v7 + v8 ensemble
   v14_combo_long v13 avec 90 min au lieu de 40
+Troisième série (référence r0 = v6, places vides du pointeur masquées) :
+  r0b_graine     r0 avec une autre graine (bruit d'un entraînement à l'autre)
+  r1_pointeur_bruit  v6 + v12 ;  r2_plus_distances  + v4 ;  r3_32 / r4_96  v6 avec 32 / 96 voisines
+  r5_ou_dabord   v6 + v12, la réponse commence par la porteuse
 Mesure finale (test, 1 000 questions tirées une fois pour toutes parmi celles dont la porteuse est dans les 96) :
   accroche_topk  pièce et couleur imposées, la bonne accroche dans les k premières (une question dont la porteuse est
                  hors des voisines de la variante compte comme ratée) ;
@@ -41,7 +45,8 @@ import torch.nn.functional as F
 CHAMPS = ["piece", "couleur", "porteuse", "son_point", "mon_point", "sens", "rotation", "glissement"]
 ORDRES = {"quoi": [0, 1, 2, 3, 4, 5, 6, 7], "ou": [2, 3, 0, 1, 4, 5, 6, 7]}
 BASE = {"d": 384, "couches": 8, "K": 48, "ordre": "quoi", "distances": False, "liens": False, "pointeur": False,
-        "points_geo": False, "voxels": False, "sans_position": False, "aux_masque": False, "bruit": False, "drop": 0.1}
+        "points_geo": False, "voxels": False, "sans_position": False, "aux_masque": False, "bruit": False, "drop": 0.1,
+        "graine": 0}
 VARIANTES = {
     "v0_reference": {},
     "v1_gros": {"d": 512, "couches": 12},
@@ -60,6 +65,14 @@ VARIANTES = {
     "v13_combo": {"distances": True, "liens": True, "pointeur": True, "points_geo": True, "voxels": True},
     "v14_combo_long": {"distances": True, "liens": True, "pointeur": True, "points_geo": True, "voxels": True,
                        "minutes": 90},
+    # troisième série : le pointeur (places vides masquées) devient la référence
+    "r0_pointeur": {"pointeur": True},
+    "r0b_graine": {"pointeur": True, "graine": 1},
+    "r1_pointeur_bruit": {"pointeur": True, "bruit": True},
+    "r2_plus_distances": {"pointeur": True, "bruit": True, "distances": True},
+    "r3_32": {"pointeur": True, "K": 32},
+    "r4_96": {"pointeur": True, "K": 96},
+    "r5_ou_dabord": {"pointeur": True, "bruit": True, "ordre": "ou"},
 }
 GRILLE = 16                    # vision en voxels : 16 × 16 × 16 cases (1 tenon × 1 plate × 1 tenon) autour de la dernière posée
 BORNES = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48]
@@ -228,7 +241,7 @@ class Modele(nn.Module):
             k = o.index(2)
             sc = torch.einsum("nd,nkd->nk", self.pq(hr[:, k]), self.pk(self.fin(h[:, 1:1 + K]))).float() / math.sqrt(hr.shape[-1])
             lk = torch.full_like(logits[:, k], NEG)
-            lk[:, T.colS[:K]] = sc
+            lk[:, T.colS[:K]] = sc.masked_fill(ctx[:, :, 0] == 0, NEG)      # places vides (ou retirées) interdites
             logits[:, k] = lk
         if self.cfg["points_geo"]:
             slot = (rep[:, o.index(2)] - T.S0).clamp(0, K - 1)
@@ -386,7 +399,8 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
     model = Modele(cfg, len(T.mots), T).to(dev)
     n_par = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.05, betas=(0.9, 0.95))
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(cfg["graine"])
+    torch.manual_seed(cfg["graine"])
     out = sortie / variante
     out.mkdir(parents=True, exist_ok=True)
     journal = (out / "journal.jsonl").open("w")

@@ -196,7 +196,7 @@ Le copilote (note 26) trouve la bonne accroche dans ses 5 premières proposition
 Essais retenus pendant la lecture (à lancer après accord) :
 - **v6 + v12** : les deux gains démontrés s'additionnent-ils ? (avec et sans v4)
 - **v6 + 96 voisines** et **v6 + 32 voisines** : avec le pointeur, voir plus loin aide-t-il, ou vaut-il mieux voir moins et faire plus de pas ?
-- Corrections : masquer les places vides du pointeur ; mesurer le test de fin d'entraînement sur le modèle gardé.
+- Correction : masquer les places vides du pointeur.
 - Piste pour le verrou restant : un pointeur sur les **points réels** de la porteuse, représentés dans le contexte.
 
 Puis la meilleure combinaison devient la base du **copilote conditionné** (vecteur de cible) et d'un entraînement long.

@@ -11,6 +11,7 @@ local avec rapport.py.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import time
 from pathlib import Path
@@ -18,10 +19,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-try:                                   # sur le Mac, la série de nuit tourne sur une copie figée du module
-    from brickforge.copilote import variantes_nuit as V
-except ImportError:
-    from brickforge.copilote import variantes as V
+V = None                               # module des variantes (copie figée de la série sur le Mac), choisi par --module
 
 
 def une(variante_dir: Path, jeu: Path, T, dev, idx):
@@ -61,7 +59,9 @@ if __name__ == "__main__":
     a.add_argument("--jeu", default="data/copilote/jeu2")
     a.add_argument("--sortie", default="data/copilote/variantes")
     a.add_argument("--n", type=int, default=3000)
+    a.add_argument("--module", default="variantes_nuit")
     x = a.parse_args()
+    V = importlib.import_module(f"brickforge.copilote.{x.module}")
     dev = V.appareil()
     jeu = Path(x.jeu)
     T = V.Tables(jeu, dev)
