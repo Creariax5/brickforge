@@ -110,7 +110,8 @@ def analyser(V, meta):
         if ref is not None and v != "v0_reference":
             t0 = (ref["rang_accroche"] < 5).astype(float)
             a["delta"] = bootstrap(top5, t0, sets)
-            a["delta_champs"] = (r["champs"].mean(0) - ref["champs"].mean(0)).tolist()
+            commun = r["dans"] & ref["dans"]          # mêmes questions : porteuse visible pour les deux variantes
+            a["delta_champs"] = (r["champs"][commun].mean(0) - ref["champs"][commun].mean(0)).tolist()
             a["delta_fam"] = {f: a["fam"][f][0] - float(t0[fam == f].mean()) for f in a["fam"]}
             gagne = (top5 == 1) & (t0 == 0)
             perd = (top5 == 0) & (t0 == 1)
@@ -298,13 +299,15 @@ _à écrire_
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--local", action="store_true")
+    a.add_argument("--figures-seules", action="store_true", help="ne réécrit pas la note (lectures déjà écrites)")
     x = a.parse_args()
     if not x.local:
         recuperer()
     V, meta = charger()
     A = analyser(V, meta)
     figures(V, A)
-    ecrire_note(V, A)
+    if not x.figures_seules:
+        ecrire_note(V, A)
     print(json.dumps({v: {k: (round(a[k], 4) if isinstance(a[k], float) else a[k]) for k in ("top5", "tout_top5")}
                       | ({"delta": [round(z, 4) for z in a["delta"]]} if "delta" in a else {}) for v, a in A.items()},
                      ensure_ascii=False, indent=1))
