@@ -45,8 +45,8 @@ import torch.nn.functional as F
 CHAMPS = ["piece", "couleur", "porteuse", "son_point", "mon_point", "sens", "rotation", "glissement"]
 ORDRES = {"quoi": [0, 1, 2, 3, 4, 5, 6, 7], "ou": [2, 3, 0, 1, 4, 5, 6, 7]}
 BASE = {"d": 384, "couches": 8, "K": 48, "ordre": "quoi", "distances": False, "liens": False, "pointeur": False,
-        "points_geo": False, "voxels": False, "sans_position": False, "aux_masque": False, "bruit": False, "drop": 0.1,
-        "graine": 0}
+        "pointeur_points": False, "points_geo": False, "voxels": False, "sans_position": False, "aux_masque": False,
+        "bruit": False, "drop": 0.1, "graine": 0}
 VARIANTES = {
     "v0_reference": {},
     "v1_gros": {"d": 512, "couches": 12},
@@ -73,6 +73,12 @@ VARIANTES = {
     "r3_32": {"pointeur": True, "K": 32},
     "r4_96": {"pointeur": True, "K": 96},
     "r5_ou_dabord": {"pointeur": True, "bruit": True, "ordre": "ou"},
+    # quatrième série : base r3 (pointeur + 32 voisines), données élargies, pointeur sur les vrais points, taille
+    "s4_base": {"pointeur": True, "K": 32},
+    "s4_pts": {"pointeur": True, "K": 32, "pointeur_points": True},
+    "s4_moyen": {"pointeur": True, "K": 32, "d": 512, "couches": 12},
+    "s4_moyen_pts": {"pointeur": True, "K": 32, "d": 512, "couches": 12, "pointeur_points": True},
+    "s4_gros": {"pointeur": True, "K": 32, "d": 768, "couches": 12},
 }
 GRILLE = 16                    # vision en voxels : 16 × 16 × 16 cases (1 tenon × 1 plate × 1 tenon) autour de la dernière posée
 BORNES = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48]
@@ -165,6 +171,9 @@ class Modele(nn.Module):
             self.b_lien = nn.Parameter(torch.zeros(self.h))
         if cfg["pointeur"]:
             self.pq, self.pk = nn.Linear(d, d), nn.Linear(d, d)
+        if cfg.get("pointeur_points"):
+            self.pt_q, self.pt_ctx = nn.Linear(d, d), nn.Linear(d, d)
+            self.pt_geo = nn.Sequential(nn.Linear(12, d), nn.GELU(), nn.Linear(d, d))
         if cfg["points_geo"]:
             self.gq = nn.Linear(d, d)
             self.gmlp = nn.Sequential(nn.Linear(12, d), nn.GELU(), nn.Linear(d, d))
@@ -237,12 +246,26 @@ class Modele(nn.Module):
         if retour_ctx:
             self._hctx = self.tete(self.fin(h[:, 1:1 + K])).float()
         o = self.ordre
+        h_ctx_fin = self.fin(h[:, 1:1 + K]) if (self.cfg["pointeur"] or self.cfg.get("pointeur_points")) else None
         if self.cfg["pointeur"]:
             k = o.index(2)
-            sc = torch.einsum("nd,nkd->nk", self.pq(hr[:, k]), self.pk(self.fin(h[:, 1:1 + K]))).float() / math.sqrt(hr.shape[-1])
+            sc = torch.einsum("nd,nkd->nk", self.pq(hr[:, k]), self.pk(h_ctx_fin)).float() / math.sqrt(hr.shape[-1])
             lk = torch.full_like(logits[:, k], NEG)
             lk[:, T.colS[:K]] = sc.masked_fill(ctx[:, :, 0] == 0, NEG)      # places vides (ou retirées) interdites
             logits[:, k] = lk
+        if self.cfg.get("pointeur_points"):
+            k = o.index(3)
+            slot = (rep[:, o.index(2)] - T.S0).clamp(0, K - 1)
+            porteuse = torch.gather(ctx[:, :, 0], 1, slot[:, None])[:, 0]
+            ph = torch.gather(h_ctx_fin, 1, slot[:, None, None].expand(-1, 1, h_ctx_fin.shape[-1]))[:, 0]
+            ids, geo, complet = T.ptok[porteuse], T.pgeo[porteuse], T.pcomplet[porteuse]
+            q = self.pt_q(hr[:, k]) + self.pt_ctx(ph)
+            sc = torch.einsum("nd,nsd->ns", q, self.pt_geo(geo)).float() / math.sqrt(hr.shape[-1])
+            valide = ids > 0
+            lk = torch.full_like(logits[:, k], NEG)
+            lk = lk.scatter(1, ids, torch.where(valide, sc, lk.gather(1, ids)))
+            lk[:, 0] = NEG
+            logits[:, k] = torch.where(complet[:, None], lk, logits[:, k])
         if self.cfg["points_geo"]:
             slot = (rep[:, o.index(2)] - T.S0).clamp(0, K - 1)
             porteuse = torch.gather(ctx[:, :, 0], 1, slot[:, None])[:, 0]
@@ -262,30 +285,53 @@ class Modele(nn.Module):
 
 
 class Donnees:
-    def __init__(self, jeu: Path, partie: str, T: Tables, K: int, ordre: list[int], dev, n_max=None, idx=None):
-        x = np.load(jeu / f"{partie}.npy")
-        if idx is not None:
-            x = x[idx]
-        Km, CT = T.Kmax, T.CT
-        ctx = x[:, 1:1 + Km * CT].reshape(len(x), Km, CT)[:, :K]
-        rep = x[:, -8:]
-        slot = rep[:, 2].astype(np.int64) - T.S0
-        self.dans = slot < K                                      # porteuse dans les voisines de la variante
-        if idx is None:                                           # entraînement / validation : seulement les questions possibles
-            ctx, rep = ctx[self.dans], rep[self.dans]
-        ctx = ctx.copy()
-        par = ctx[:, :, 6].astype(np.int64) - T.S0
-        ctx[:, :, 6] = np.where((ctx[:, :, 6] != 0) & (par < K), ctx[:, :, 6], 0)
-        self.ctx = torch.from_numpy(ctx.astype(np.int32)).to(dev)
-        self.rep = torch.from_numpy(rep[:, ordre].astype(np.int32)).to(dev)
+    def __init__(self, jeu: Path, partie: str, T: Tables, K: int, ordre: list[int], dev, n_max=None, idx=None,
+                 fichiers: list[Path] | None = None):
+        paths = fichiers if fichiers else [jeu / f"{partie}.npy"]
+        ctxs, reps, dans_list = [], [], []
+        CT = T.CT
+        for p in paths:
+            x = np.load(p, mmap_mode="r" if idx is not None else None)
+            if idx is not None:
+                x = np.asarray(x[idx])
+            Km = (x.shape[1] - 2 - T.RT) // CT
+            c = x[:, 1:1 + Km * CT].reshape(len(x), Km, CT)[:, :K]
+            r = x[:, -T.RT:]
+            slot = r[:, 2].astype(np.int64) - T.S0
+            dans = slot < K
+            if idx is None:
+                c, r = c[dans], r[dans]
+            c = np.array(c, dtype=np.int16, copy=True)
+            par = c[:, :, 6].astype(np.int64) - T.S0
+            c[:, :, 6] = np.where((c[:, :, 6] != 0) & (par < K), c[:, :, 6], 0)
+            ctxs.append(c)
+            reps.append(np.array(r[:, ordre], dtype=np.int16, copy=True))
+            dans_list.append(dans)
+        ctx = np.concatenate(ctxs) if len(ctxs) > 1 else ctxs[0]
+        rep = np.concatenate(reps) if len(reps) > 1 else reps[0]
+        self.dans = np.concatenate(dans_list) if len(dans_list) > 1 else dans_list[0]
+        # grands jeux d'entraînement (>100k) gardés en int16 sur CPU pour économiser 4× de RAM/VRAM
+        if idx is None and len(rep) > 100_000:
+            self.ctx = torch.from_numpy(ctx)
+            self.rep = torch.from_numpy(rep)
+            self.sur_cpu = True
+        else:
+            self.ctx = torch.from_numpy(ctx.astype(np.int32)).to(dev)
+            self.rep = torch.from_numpy(rep.astype(np.int32)).to(dev)
+            self.sur_cpu = False
         self.T, self.dev = T, dev
 
     def __len__(self):
         return len(self.rep)
 
     def lot(self, n, rng, augmente=True):
-        i = torch.from_numpy(rng.integers(0, len(self), n)).to(self.dev)
-        c, r = self.ctx[i].long(), self.rep[i].long()
+        idx = rng.integers(0, len(self), n)
+        if self.sur_cpu:
+            c = self.ctx[idx].to(self.dev, non_blocking=True).long()
+            r = self.rep[idx].to(self.dev, non_blocking=True).long()
+        else:
+            i = torch.from_numpy(idx).to(self.dev)
+            c, r = self.ctx[i].long(), self.rep[i].long()
         if augmente:
             T = self.T
             for _ in range(3):
@@ -298,7 +344,7 @@ class Donnees:
 AUTOCAST = True
 
 
-def perte(model, c, r, entrainement=False):
+def perte(model, c, r, entrainement=False, ignorer_couleur=False):
     cfg, T = model.cfg, model.T
     aux = entrainement and cfg["aux_masque"]
     if entrainement and (cfg["bruit"] or aux):
@@ -314,24 +360,35 @@ def perte(model, c, r, entrainement=False):
             c[:, :, 0] = torch.where(tire, torch.full_like(vrai, T.inconnu), vrai)   # la pièce est cachée
     with torch.autocast(c.device.type, dtype=torch.bfloat16, enabled=AUTOCAST):
         lg = model(c, r, retour_ctx=aux)
-    l = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), r.reshape(-1))
+    if ignorer_couleur:
+        pertes = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), r.reshape(-1), reduction="none").view_as(r)
+        k_coul = model.ordre.index(1)
+        m = torch.ones(8, device=r.device, dtype=pertes.dtype)
+        m[k_coul] = 0.0
+        l = (pertes * m).sum() / (len(r) * 7.0)
+    else:
+        l = F.cross_entropy(lg.reshape(-1, lg.shape[-1]), r.reshape(-1))
     if aux and tire.any():
         l = l + 0.5 * F.cross_entropy(model._hctx[tire], vrai[tire])
     return l, lg
 
 
 @torch.no_grad()
-def mesurer(model, data, n=4096, lot=256):
+def mesurer(model, data, n=4096, lot=256, ignorer_couleur=False):
     model.eval()
     rng = np.random.default_rng(1)
     idx = rng.permutation(len(data))[:n]
     o = model.ordre
     tot, acc, piece, champ = 0.0, 0, 0, np.zeros(8)
     for k in range(0, len(idx), lot):
-        i = torch.from_numpy(idx[k:k + lot]).to(data.dev)
-        c, r = data.ctx[i].long(), data.rep[i].long()
-        l, lg = perte(model, c, r)
-        tot += l.item() * len(i)
+        sl = idx[k:k + lot]
+        if getattr(data, "sur_cpu", False):
+            c, r = data.ctx[sl].to(data.dev).long(), data.rep[sl].to(data.dev).long()
+        else:
+            i = torch.from_numpy(sl).to(data.dev)
+            c, r = data.ctx[i].long(), data.rep[i].long()
+        l, lg = perte(model, c, r, ignorer_couleur=ignorer_couleur)
+        tot += l.item() * len(sl)
         bon = (lg.argmax(-1) == r)
         par_champ = bon[:, [o.index(f) for f in range(8)]]          # remis dans l'ordre des CHAMPS
         champ += par_champ.float().sum(0).cpu().numpy()
@@ -388,30 +445,39 @@ def evaluer_test(model, jeu, T, cfg, dev, n=1000):
     return res
 
 
-def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, lr: float, mesure_tous: int):
+def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, lr: float, mesure_tous: int,
+              nom: str | None = None, train_fichiers: list[Path] | None = None, init: Path | None = None,
+              graine: int | None = None, ignorer_couleur: bool = False, pas_test: bool = False):
     dev = appareil()
     cfg = dict(BASE, **VARIANTES[variante])
+    if graine is not None:
+        cfg["graine"] = graine
     minutes = cfg.pop("minutes", minutes)
+    nom_run = nom or variante
     T = Tables(jeu, dev)
     o = ORDRES[cfg["ordre"]]
-    tr = Donnees(jeu, "train", T, cfg["K"], o, dev)
+    tr = Donnees(jeu, "train", T, cfg["K"], o, dev, fichiers=train_fichiers)
     va = Donnees(jeu, "val", T, cfg["K"], o, dev)
     model = Modele(cfg, len(T.mots), T).to(dev)
+    if init is not None:
+        ck0 = torch.load(init, map_location=dev)
+        model.load_state_dict(ck0["etat"], strict=True)
+        print(f"{nom_run} : poids chargés depuis {init}", flush=True)
     n_par = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.05, betas=(0.9, 0.95))
     rng = np.random.default_rng(cfg["graine"])
     torch.manual_seed(cfg["graine"])
-    out = sortie / variante
+    out = sortie / nom_run
     out.mkdir(parents=True, exist_ok=True)
     journal = (out / "journal.jsonl").open("w")
-    print(f"{variante} : {dev} ; {n_par / 1e6:.1f} M ; {len(tr)} questions ; cfg {cfg}", flush=True)
+    print(f"{nom_run} ({variante}) : {dev} ; {n_par / 1e6:.1f} M ; {len(tr)} questions ; cfg {cfg}", flush=True)
     pas, s, t0, meilleur = 10 ** 9, 0, time.time(), float("inf")
     while s < pas:
         s += 1
         f = min(1.0, s / 500) * (0.5 * (1 + math.cos(math.pi * min(1.0, s / pas))) if pas < 10 ** 9 else 1.0)
         for g in opt.param_groups:
             g["lr"] = lr * max(f, 0.02)
-        l, _ = perte(model, *tr.lot(lot, rng), entrainement=True)
+        l, _ = perte(model, *tr.lot(lot, rng), entrainement=True, ignorer_couleur=ignorer_couleur)
         opt.zero_grad(set_to_none=True)
         l.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -419,11 +485,11 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
         if s == 200:                                          # budget de temps → nombre de pas
             l.item()
             pas = int(200 / (time.time() - t0) * minutes * 60 * 0.93)
-            print(f"{variante} : {pas} pas prévus", flush=True)
+            print(f"{nom_run} : {pas} pas prévus", flush=True)
         if s % 100 == 0:
             print(f"pas {s}/{pas} perte {l.item():.3f} ; {(time.time() - t0) / 60:.1f} min", flush=True)
         if s % mesure_tous == 0 or s == pas:
-            m = mesurer(model, va)
+            m = mesurer(model, va, ignorer_couleur=ignorer_couleur)
             m.update({"pas": s, "minutes": round((time.time() - t0) / 60, 1)})
             journal.write(json.dumps(m) + "\n")
             journal.flush()
@@ -433,8 +499,10 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
                 torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, out / "modele.pt")
     ck = torch.load(out / "modele.pt", map_location=dev)
     model.load_state_dict(ck["etat"])
-    res = {"variante": variante, "parametres_M": round(n_par / 1e6, 1), "pas": pas,
-           "minutes": round((time.time() - t0) / 60, 1), "val": ck["mesure"], "test": evaluer_test(model, jeu, T, cfg, dev)}
+    test_res = {} if pas_test else evaluer_test(model, jeu, T, cfg, dev)
+    res = {"variante": nom_run, "base": variante, "parametres_M": round(n_par / 1e6, 1), "pas": pas,
+           "minutes": round((time.time() - t0) / 60, 1), "questions_train": len(tr),
+           "init": str(init) if init else None, "val": ck["mesure"], "test": test_res}
     (out / "resultats.json").write_text(json.dumps(res, indent=1))
     print("RESULTAT " + json.dumps(res), flush=True)
 
@@ -442,7 +510,13 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--variante", required=True, choices=list(VARIANTES))
+    a.add_argument("--nom", help="nom du dossier de sortie (par défaut : --variante)")
     a.add_argument("--jeu", default="data/copilote/jeu2")
+    a.add_argument("--train", help="fichier(s) .npy d'entraînement séparés par des virgules")
+    a.add_argument("--init", help="checkpoint modele.pt de pré-entraînement")
+    a.add_argument("--graine", type=int)
+    a.add_argument("--ignorer-couleur", action="store_true")
+    a.add_argument("--pas-test", action="store_true")
     a.add_argument("--sortie", default="data/copilote/variantes")
     a.add_argument("--minutes", type=float, default=40)
     a.add_argument("--lot", type=int, default=256)
@@ -450,4 +524,7 @@ if __name__ == "__main__":
     a.add_argument("--mesure-tous", type=int, default=1000)
     a.add_argument("--cpu-essai", action="store_true")
     x = a.parse_args()
-    entrainer(x.variante, Path(x.jeu), Path(x.sortie), x.minutes, x.lot, x.lr, x.mesure_tous)
+    tf = [Path(p) for p in x.train.split(",")] if x.train else None
+    entrainer(x.variante, Path(x.jeu), Path(x.sortie), x.minutes, x.lot, x.lr, x.mesure_tous,
+              nom=x.nom, train_fichiers=tf, init=Path(x.init) if x.init else None,
+              graine=x.graine, ignorer_couleur=x.ignorer_couleur, pas_test=x.pas_test)
