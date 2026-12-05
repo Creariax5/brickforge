@@ -7,6 +7,8 @@
 # Résilient : set +e, idempotent (saute les essais déjà terminés avec resultats.json).
 
 set +e
+# Tourne sur la copie du Mac (~/brickforge-copilote), qui garde l'ancienne disposition (brickforge/copilote/).
+# Dans ce dépôt, le code est désormais dans projets/copilote/ (paquet « copilote ») : adapter avant une nouvelle série.
 cd ~/brickforge-copilote || exit 1
 
 PY=~/hunyuan/env/bin/python

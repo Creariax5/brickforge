@@ -1,4 +1,4 @@
-# Propre à deploy/calibrage/Dockerfile (BuildKit) : seul calibrage/ part au build.
+# Propre à deploy/calibrage/Dockerfile (BuildKit) : seul apps/calibrage/ part au build.
 *
-!calibrage/
-calibrage/__pycache__/
+!apps/calibrage/
+apps/calibrage/__pycache__/

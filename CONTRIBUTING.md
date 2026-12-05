@@ -37,12 +37,16 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
   - Quand elle existe, la référence est la **vraie LEGO** (le modèle officiel), pas un maillage généré.
   - Les images Gemini sont une **inspiration** : elles contiennent des pièces et des accroches impossibles. On ne les utilise jamais comme cible de mesure.
 - **Mesure principale** : le volume (IoU au voxel, demi-tenon × plate, sans tolérance). Toute autre mesure est donnée en plus, jamais à la place.
-- **Constructibilité.** Un modèle n'est présenté comme réussi que si le moteur (`brickforge/buildcheck.py`) confirme deux choses : rien ne vole, et aucune collision. Les pièces doivent être de vraies pièces LDraw.
+- **Constructibilité.** Un modèle n'est présenté comme réussi que si le moteur (`moteur/brickforge/buildcheck.py`) confirme deux choses : rien ne vole, et aucune collision. Les pièces doivent être de vraies pièces LDraw.
 - **Échantillon fixe.** Les comparaisons de méthodes se font sur le même échantillon (les 12 formes de la note 15), qu'on ne change pas en cours de route.
 
 ## 3. Code
 
-- Le code Python est dans `brickforge/` (bibliothèque) et `app/` (Brick Forge Lab). Les conceptions pièce par pièce sont dans `designs/`.
+- Monorepo : un dossier par app ou projet, un seul environnement (`pip install -e .` rend tous les paquets importables).
+  - `apps/` : `lab` (Brick Forge Lab), `calibrage` (site en ligne), `atelier` (serveur MCP).
+  - `projets/` : `copilote` (modèle qui apprend où accrocher), `designs` (conceptions pièce par pièce).
+  - `moteur/` : `brickforge`, la bibliothèque commune (LDraw, OMR, `buildcheck`, rendus).
+  - Le chemin de la racine du dépôt vient de `brickforge.racine.RACINE`, jamais de `Path(__file__).parent.parent`.
 - Chaque module a une docstring en tête : son rôle et la commande pour le lancer.
 - Les calculs longs (entraînement, image → 3D) tournent en tâche de fond ou sur une machine distante. L'app suit leur avancement en direct.
 - Les versions des fichiers statiques sont incrémentées dans `index.html` (`?v=N`) quand ils changent.
@@ -63,14 +67,14 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
 - **Une branche = un sujet**, nommée `prenom/sujet-court` (`florian/note-26`, `lea/calibrage-limite-debit`).
   Une branche vit quelques jours, pas des semaines : on la met à jour depuis `main` (`git pull --rebase origin main`) avant d'ouvrir la PR.
 - **Relecture.**
-  - Code (`brickforge/`, `app/`, `calibrage/`, `deploy/`) : au moins une relecture par quelqu'un d'autre avant la fusion.
+  - Code (`apps/`, `projets/`, `moteur/`, `deploy/`) : au moins une relecture par quelqu'un d'autre avant la fusion.
   - Note seule (`research/`) : l'auteur peut fusionner lui-même, une fois l'en-tête complet et la couverture présente.
 - **Description de PR** : ce qui change, comment on l'a vérifié (commande lancée, capture), et ce qui reste à faire.
 - **Numéros de note.** On prend le numéro suivant en ouvrant la PR. Si deux PR prennent le même, la dernière fusionnée renumérote
   avant la fusion. Une fois sur `main`, un numéro ne change plus.
 - **Avant une PR qui touche le code concerné** :
   - `python -m calibrage.simuler --calibreurs 6 --votes 250` (calibrage) ;
-  - `python -m brickforge.atelier.selftest` (Atelier).
+  - `python -m atelier.selftest` (Atelier).
 - **Messages de commit** : en français, à l'impératif, courts (« Ajoute la note 18 », « Corrige le recalage miroir »).
 - Un commit écrit avec une IA porte la ligne `Co-Authored-By:` correspondante. Les agents suivent ces mêmes règles :
   branche, PR, pas de poussée sur `main`.
@@ -78,7 +82,7 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
 
 ## 6. Serveur et calibrage en ligne
 
-- **Calibrage du juge** : https://calibrage.claudeforge.app, déployé depuis `main` avec `deploy/calibrage/` (voir `calibrage/README.md`).
+- **Calibrage du juge** : https://calibrage.claudeforge.app, déployé depuis `main` avec `deploy/calibrage/` (voir `apps/calibrage/README.md`).
 - **Connexion Google**, le même client OAuth que nos autres apps. Trois rôles : testeur (juger), lecteur (résultats et export, l'équipe IA),
   admin. Pour donner un accès : demander à Florian, qui ajoute l'adresse dans `deploy/calibrage/.env` sur le serveur.
 - **Fusionner sur `main`, c'est déployer** : le serveur met le calibrage à jour tout seul dans la minute
