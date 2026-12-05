@@ -82,7 +82,7 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
 
 ## 6. Serveur et calibrage en ligne
 
-- **Calibrage du juge** : https://calibrage.claudeforge.app, déployé depuis `main` avec `deploy/calibrage/` (voir `calibrage/README.md`).
+- **Calibrage du juge** : https://calibrage.claudeforge.app, déployé depuis `main` avec `deploy/calibrage/` (voir `apps/calibrage/README.md`).
 - **Connexion Google**, le même client OAuth que nos autres apps. Trois rôles : testeur (juger), lecteur (résultats et export, l'équipe IA),
   admin. Pour donner un accès : demander à Florian, qui ajoute l'adresse dans `deploy/calibrage/.env` sur le serveur.
 - **Fusionner sur `main`, c'est déployer** : le serveur met le calibrage à jour tout seul dans la minute

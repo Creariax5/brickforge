@@ -2,7 +2,7 @@
 
 Lancer en local :
     .venv/bin/python -m calibrage.server            # http://127.0.0.1:8100
-En ligne : voir calibrage/README.md et deploy/calibrage/ (connexion Google, droits, données hors dépôt).
+En ligne : voir apps/calibrage/README.md et deploy/calibrage/ (connexion Google, droits, données hors dépôt).
 Avec CALIBRAGE_GOOGLE_CLIENT_ID défini, chaque calibreur se connecte avec Google (auth.py) ; sinon, simple pseudo.
 """
 import base64
