@@ -20,7 +20,20 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 JEU = ROOT / "data" / "copilote" / "jeu2"
 ASSETS = ROOT / "research" / "assets"
-MAC = "epistudio@10.73.185.33"
+
+
+def _distant():
+    """Machine de calcul (utilisateur@hôte) : BRICKFORGE_REMOTE, sinon le fichier .brickforge.local (non versionné)."""
+    import os
+    if os.environ.get("BRICKFORGE_REMOTE"):
+        return os.environ["BRICKFORGE_REMOTE"]
+    f = ROOT / ".brickforge.local"
+    for ligne in (f.read_text().splitlines() if f.is_file() else []):
+        if ligne.startswith("BRICKFORGE_REMOTE="):
+            return ligne.split("=", 1)[1].strip()
+    raise SystemExit("définir BRICKFORGE_REMOTE (utilisateur@hôte) dans .brickforge.local, ou utiliser --local")
+
+
 CHAMPS = ["piece", "couleur", "porteuse", "son_point", "mon_point", "sens", "rotation", "glissement"]
 NOMS_CHAMPS = ["pièce", "couleur", "porteuse", "point\nporteuse", "point\npièce", "sens", "rotation", "glisse."]
 ORDRE2 = ["v0_reference", "v1_gros", "v2_96", "v3_ou_dabord", "v4_distances", "v5_liens", "v6_pointeur", "v7_points_geo",
@@ -80,9 +93,9 @@ def choisir(serie: str):
 def recuperer():
     VAR.mkdir(parents=True, exist_ok=True)
     subprocess.run(["rsync", "-a", "--include=*/", "--include=journal.jsonl", "--include=resultats.json",
-                    "--include=rangs.npz", "--exclude=*", f"{MAC}:brickforge-copilote/{S['distant']}/", f"{VAR}/"],
+                    "--include=rangs.npz", "--exclude=*", f"{_distant()}:brickforge-copilote/{S['distant']}/", f"{VAR}/"],
                    check=False)
-    subprocess.run(["rsync", "-a", f"{MAC}:brickforge-copilote/{S['resultats']}", f"{VAR}/"], check=False)
+    subprocess.run(["rsync", "-a", f"{_distant()}:brickforge-copilote/{S['resultats']}", f"{VAR}/"], check=False)
 
 
 def famille(theme: str) -> str:
