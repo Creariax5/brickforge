@@ -1,0 +1,14 @@
+# Monorepo Brick Forge : un dossier par app ou projet, un seul environnement Python.
+#   .venv/bin/pip install -e .     rend importables brickforge, atelier, lab, calibrage, copilote, designs
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brickforge-monorepo"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["moteur", "apps", "projets"]
+include = ["brickforge*", "atelier*", "lab*", "calibrage*", "copilote*", "designs*"]

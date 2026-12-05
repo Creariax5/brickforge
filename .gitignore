@@ -1,6 +1,7 @@
 .venv/
 out/
 __pycache__/
+*.egg-info/
 data/
 *.pyc
 .env

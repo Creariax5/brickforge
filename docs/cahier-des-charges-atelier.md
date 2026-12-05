@@ -8,7 +8,7 @@
 
 ## 1. Pourquoi
 
-La note 18 tire un constat. Le remplissage automatique de volume plafonne entre 79 et 86 %, avec un rendu « voxel ». Les meilleurs modèles, comme la tortue (note 03) et le défi costume (note 17), sont ceux où **Claude conçoit pièce par pièce**, guidé par l'image. Mais aujourd'hui, Claude le fait avec du code Python écrit à la main (`designs/kit.py`, `brickforge/defi_costume.py`). Ce code est lent, fragile et coûteux en contexte.
+La note 18 tire un constat. Le remplissage automatique de volume plafonne entre 79 et 86 %, avec un rendu « voxel ». Les meilleurs modèles, comme la tortue (note 03) et le défi costume (note 17), sont ceux où **Claude conçoit pièce par pièce**, guidé par l'image. Mais aujourd'hui, Claude le fait avec du code Python écrit à la main (`projets/designs/kit.py`, `moteur/brickforge/defi_costume.py`). Ce code est lent, fragile et coûteux en contexte.
 
 Ce qui coûte à Claude aujourd'hui, d'après les notes 03, 07 et 17 :
 
@@ -54,10 +54,10 @@ Ce qui coûte à Claude aujourd'hui, d'après les notes 03, 07 et 17 :
 ### 4.1 Forme retenue : un serveur MCP au-dessus d'une bibliothèque Python
 
 ```
-Claude Code ──MCP (stdio)──▶ brickforge/atelier/server.py   (outils MCP : fins, documentés, réponses compactes)
+Claude Code ──MCP (stdio)──▶ apps/atelier/server.py   (outils MCP : fins, documentés, réponses compactes)
                                    │
                                    ▼
-                        brickforge/atelier/  (bibliothèque : Modèle, Catalogue, Pose, Contrôle, Vues, A priori)
+                        apps/atelier/  (bibliothèque : Modèle, Catalogue, Pose, Contrôle, Vues, A priori)
                                    │  réutilise
                                    ▼
      buildcheck · connect · ldlib · compare · colors · views · skeleton · retrieve_edit · omr · blender_render · fill
@@ -81,7 +81,7 @@ Claude Code ──MCP (stdio)──▶ brickforge/atelier/server.py   (outils MC
 ## 5. Le modèle de données
 
 ### 5.1 Repères
-- **Grille exposée à Claude** (celle de `designs/kit.py`) : `x`, `z` en tenons, `k` en plates depuis le sol. Une case `(x, z)` couvre `[x, x+1] × [z, z+1]`. Les demi-tenons sont permis (`x = 2.5`).
+- **Grille exposée à Claude** (celle de `projets/designs/kit.py`) : `x`, `z` en tenons, `k` en plates depuis le sol. Une case `(x, z)` couvre `[x, x+1] × [z, z+1]`. Les demi-tenons sont permis (`x = 2.5`).
 - **Avant du modèle vers −Z**, haut vers +k. Les noms d'orientation sont lisibles : `face: avant | arrière | gauche | droite | haut | bas` pour l'orientation des tenons, plus un quart de tour `yaw` autour de la verticale.
 - Conversion LDraw interne seulement : `X = 20·x`, `Z = 20·z`, `Y = −8·k`. Claude ne voit jamais de matrice, sauf s'il la demande (`detail: true`).
 
@@ -237,7 +237,7 @@ Ce qui a demandé environ 200 lignes de Python et plusieurs reprises (frange qui
 | Taille des réponses | < 2 000 tokens par défaut ; détail seulement sur demande |
 | Fiabilité | le serveur ne perd rien en cas d'arrêt (état sur disque, écriture atomique) |
 | Déterminisme | mêmes appels → même modèle (le journal se rejoue à l'identique) |
-| Vérité | une seule source pour la géométrie et les accroches : `buildcheck`, LDraw, Shadow Library. Pas de second moteur approximatif (`designs/check.py`, à base de boîtes, est remplacé) |
+| Vérité | une seule source pour la géométrie et les accroches : `buildcheck`, LDraw, Shadow Library. Pas de second moteur approximatif (`projets/designs/check.py`, à base de boîtes, est remplacé) |
 | Sécurité | aucun secret dans le dépôt ; les accès (Gemini, Mac Studio) passent par l'environnement ou une clé SSH. Les données restent dans `data/`, hors du dépôt |
 | Langue | réponses et descriptions d'outils en français ; noms d'outils en anglais court |
 
@@ -252,8 +252,8 @@ Ce qui a demandé environ 200 lignes de Python et plusieurs reprises (frange qui
 
 ### État au 01/12/2026 : V0 livrée
 
-- Code : `brickforge/atelier/` (geom, catalog, colors, engine, model, view, tools, server, selftest), 28 outils MCP, serveur
-  déclaré dans `.mcp.json`. Auto-test : `python -m brickforge.atelier.selftest`.
+- Code : `apps/atelier/` (geom, catalog, colors, engine, model, view, tools, server, selftest), 28 outils MCP, serveur
+  déclaré dans `.mcp.json`. Auto-test : `python -m atelier.selftest`.
 - **Critère de fin atteint** : la v1 du défi costume refaite en 13 appels d'outils, sans une ligne de Python.
   `model_open("official:41611-1:1")`, une suppression (accessoire), six recolorations, deux remplacements (yeux unis,
   chemise blanche). Résultat : 114 pièces (comme la v1 de la note 17), contrôle complet vert.

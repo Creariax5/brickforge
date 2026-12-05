@@ -1,12 +1,27 @@
 # Brick Forge — prototype
 
 Photo → concept Gemini → vues → modèle en briques (`.ldr`).
-Cahier des charges : `cahier-des-charges-photo-to-brick.md`.
+Cahier des charges : `docs/cahier-des-charges-photo-to-brick.md`.
+
+## Structure (monorepo)
+| Dossier | Paquet | Rôle |
+|---|---|---|
+| `apps/lab/` | `lab` | Brick Forge Lab : cahier de recherche, annotation, bac à sable |
+| `apps/calibrage/` | `calibrage` | calibrage du juge en ligne (calibrage.claudeforge.app), déployé par `deploy/calibrage/` |
+| `apps/atelier/` | `atelier` | serveur MCP : Claude conçoit pièce par pièce, vérifié par le moteur |
+| `projets/copilote/` | `copilote` | modèle qui apprend où accrocher la pièce suivante (notes 26 à 30) |
+| `projets/designs/` | `designs` | premières conceptions pièce par pièce (tortue, chèvres) |
+| `moteur/brickforge/` | `brickforge` | bibliothèque commune : LDraw, OMR, `buildcheck`, rendus, pipeline photo |
+| `research/` | | cahier de recherche (notes et figures) |
+| `docs/`, `scripts/`, `imgs/`, `creations/` | | cahiers des charges, scripts, sujets, modèles du bac à sable |
+
+Les données (`data/`) restent hors dépôt, à la racine.
 
 ## Installation
 ```
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -e .      # rend importables brickforge, lab, calibrage, atelier, copilote, designs
 ```
 Le premier lancement télécharge le modèle de détourage rembg (~180 Mo, dans `~/.rembg`).
 
@@ -28,7 +43,7 @@ Conventions : dessus et dessous tête vers le haut de l'image, profil tête à d
 
 ## Brick Forge Lab (app locale)
 ```
-.venv/bin/python -m app.server      # puis http://127.0.0.1:8000
+.venv/bin/python -m lab.server      # puis http://127.0.0.1:8000
 ```
 - **Annoter** : vérité terrain de la vue de dessus (`imgs/<sujet>/gt_dessus.json`), créée à partir d'un
   lancement puis corrigée pièce par pièce (référence, type, taille, couleur, sens ; fusion, suppression, dessin).
@@ -45,13 +60,13 @@ propose au lancement dans ce dossier (accepter « brickforge-atelier »). Claude
 moteur réel (rien ne vole, aucune collision). Les modèles sont dans `data/atelier/<nom>/` (versions, journal) et se
 suivent en direct dans l'app, onglet Bac à sable.
 ```
-.venv/bin/python -m brickforge.atelier.server      # serveur MCP (stdio), lancé par Claude Code
-.venv/bin/python -m brickforge.atelier.selftest    # auto-test
-.venv/bin/python -m brickforge.atelier.catalog --build   # reconstruit l'index des pièces (LDraw + Rebrickable)
-.venv/bin/python -m brickforge.atelier.priors.brickheadz --build   # index des 101 BrickHeadz (modules, squelettes)
+.venv/bin/python -m atelier.server      # serveur MCP (stdio), lancé par Claude Code
+.venv/bin/python -m atelier.selftest    # auto-test
+.venv/bin/python -m atelier.catalog --build   # reconstruit l'index des pièces (LDraw + Rebrickable)
+.venv/bin/python -m atelier.priors.brickheadz --build   # index des 101 BrickHeadz (modules, squelettes)
 ```
 
-## Modules
+## Modules du pipeline photo (`moteur/brickforge/`)
 | Module | Rôle |
 |---|---|
 | `grid.py` | détourage (rembg), détection des tenons, grilles locales par sous-ensemble |
