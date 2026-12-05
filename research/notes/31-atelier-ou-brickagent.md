@@ -50,4 +50,5 @@ Garder les deux, mais **BrickAgent comme moteur** : porter au-dessus les atouts 
 Lundi : juger ces constructions avec Gemma 4 31B, le juge de BrickBench, une fois calibré sur nos votes humains, au lieu du volume.
 
 ## Reproduire
+Images : rendu photoréaliste BrickNet-Render (Blender Cycles, celui de la galerie BrickBench), `python -m banc.rendre modele.ldr dossier/ --moteur blender`.
 `source scripts/brickagent_env.sh && python -m banc.evaluer data/comparaison/*/*/model.*` (modèles hors dépôt, dans `data/comparaison/`).
