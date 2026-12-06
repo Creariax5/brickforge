@@ -4,6 +4,9 @@
     python -m copilote.rapport --serie 3 --local    # sans récupérer
     python -m copilote.rapport --serie 2 --figures-seules   # note 27 : figures seulement (lectures écrites)
 
+ATTENTION : lit data/copilote/jeu2/test_meta.json, produit hors dépôt (aucun script de projets/ ne le régénère).
+Ne réécrit jamais une note existante sans --force (sinon : --figures-seules).
+
 Comparaisons appariées : mêmes 3 000 questions du test pour toutes les variantes ; écart à la référence de la série avec un
 intervalle à 95 % par bootstrap PAR SET (les questions d'un même set ne sont pas indépendantes).
 """
@@ -12,8 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections import defaultdict
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -153,6 +154,8 @@ def analyser(V, meta):
             m = fam == f
             a["fam"][f] = (float(top5[m].mean()), int(m.sum()))
         if ref is not None and v != REF:
+            if not np.array_equal(r["idx"], ref["idx"]):
+                raise ValueError(f"indices de test désalignés entre {v} et {REF}")
             t0 = (ref["rang_accroche"] < 5).astype(float)
             a["delta"] = bootstrap(top5, t0, sets)
             commun = r["dans"] & ref["dans"]          # mêmes questions : porteuse visible pour les deux variantes
@@ -214,21 +217,22 @@ def figures(V, A):
     if dn:
         fams = sorted({f for v in dn for f in A[v]["fam"] if A[v]["fam"][f][1] >= 60},
                       key=lambda f: -A[REF]["fam"].get(f, (0, 0))[1])[:10]
-        fig, axs = plt.subplots(1, 2, figsize=(15, 0.42 * len(dn) + 2), dpi=130, gridspec_kw={"width_ratios": [8, len(fams)]})
-        for ax, M, xl, titre in ((axs[0], [[100 * x for x in A[v]["delta_champs"]] for v in dn], NOMS_CHAMPS, "Écart par champ (points)"),
-                                 (axs[1], [[100 * A[v]["delta_fam"].get(f, 0) for f in fams] for v in dn], fams, "Écart top 5 par thème (points)")):
-            M = np.array(M)
-            lim = max(1.0, np.abs(M).max())
-            ax.imshow(M, cmap="RdYlGn", vmin=-lim, vmax=lim, aspect="auto")
-            ax.set_yticks(range(len(dn)), dn)
-            ax.set_xticks(range(len(xl)), xl, rotation=40 if ax is axs[1] else 0, ha="right" if ax is axs[1] else "center", fontsize=9)
-            for i in range(M.shape[0]):
-                for k in range(M.shape[1]):
-                    ax.text(k, i, f"{M[i, k]:+.1f}", ha="center", va="center", fontsize=7)
-            ax.set_title(titre)
-        fig.tight_layout()
-        fig.savefig(ASSETS / f"{PRE}-champs-themes.png")
-        plt.close(fig)
+        if fams:
+            fig, axs = plt.subplots(1, 2, figsize=(15, 0.42 * len(dn) + 2), dpi=130, gridspec_kw={"width_ratios": [8, len(fams)]})
+            for ax, M, xl, titre in ((axs[0], [[100 * x for x in A[v]["delta_champs"]] for v in dn], NOMS_CHAMPS, "Écart par champ (points)"),
+                                     (axs[1], [[100 * A[v]["delta_fam"].get(f, 0) for f in fams] for v in dn], fams, "Écart top 5 par thème (points)")):
+                M = np.array(M)
+                lim = max(1.0, np.abs(M).max())
+                ax.imshow(M, cmap="RdYlGn", vmin=-lim, vmax=lim, aspect="auto")
+                ax.set_yticks(range(len(dn)), dn)
+                ax.set_xticks(range(len(xl)), xl, rotation=40 if ax is axs[1] else 0, ha="right" if ax is axs[1] else "center", fontsize=9)
+                for i in range(M.shape[0]):
+                    for k in range(M.shape[1]):
+                        ax.text(k, i, f"{M[i, k]:+.1f}", ha="center", va="center", fontsize=7)
+                ax.set_title(titre)
+            fig.tight_layout()
+            fig.savefig(ASSETS / f"{PRE}-champs-themes.png")
+            plt.close(fig)
     # 4. une figure par variante
     j0 = V.get(REF, {}).get("journal")
     for v in dn:
@@ -258,7 +262,7 @@ def figures(V, A):
         plt.close(fig)
 
 
-def brouillon(V, A) -> str:
+def brouillon(V, A) -> tuple[str, str]:
     def p(x):
         return f"{100 * x:.1f} %"
     L = []
@@ -298,7 +302,7 @@ def brouillon(V, A) -> str:
 def ecrire_note(V, A):
     tableau, sections = brouillon(V, A)
     best = max((v for v in A if v != REF), key=lambda v: A[v]["top5"], default=None)
-    met = "à compléter" if not best else (f"référence top 5 = {100 * A[REF]['top5']:.1f} % ; meilleure = {best} "
+    met = "à compléter" if not best or REF not in A else (f"référence top 5 = {100 * A[REF]['top5']:.1f} % ; meilleure = {best} "
                                           f"({100 * A[best]['top5']:.1f} %)")
     txt = f"""---
 title: "{S['titre']}"
@@ -347,8 +351,11 @@ if __name__ == "__main__":
     a.add_argument("--serie", default="3", choices=list(SERIES))
     a.add_argument("--local", action="store_true")
     a.add_argument("--figures-seules", action="store_true", help="ne réécrit pas la note (lectures déjà écrites)")
+    a.add_argument("--force", action="store_true", help="réécrit la note même si elle existe déjà")
     x = a.parse_args()
     choisir(x.serie)
+    if NOTE.exists() and not (x.figures_seules or x.force):     # les lectures écrites à la main ne s'écrasent pas
+        raise SystemExit(f"{NOTE.relative_to(ROOT)} existe déjà : --figures-seules, ou --force pour la réécrire")
     if not x.local:
         recuperer()
     V, meta = charger()

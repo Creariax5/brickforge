@@ -3,6 +3,8 @@ volumes en briques, construire des sous-ensembles tournés, puis écrire l'assem
 
 Repère : x, z en tenons (une case (x, z) couvre [x, x+1] × [z, z+1]), k en plaques depuis le sol.
 LDraw : X = x·20, Z = z·20, Y = -k·8 (Y vers le bas).
+
+Bibliothèque, sans commande : importée par designs.tortue et designs.chevre_v1 … v4.
 """
 
 from __future__ import annotations
@@ -10,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -191,8 +192,8 @@ class Build(Placer):
         return Group(self, pivot, yaw, k, mirror=pivot[0] < 0, tilt=tilt)
 
     def place_raw(self, part, color, pos, R, note="", group=None):
-        """Pose directe (LDU), avec le décalage vertical global ; sans occupation de la grille."""
-        pos = np.array(pos, float) + np.array([0, -self.k_offset * 8, 0])
+        """Pose directe (LDU), avec les décalages globaux k_offset et z_offset ; sans occupation de la grille."""
+        pos = np.array(pos, float) + np.array([0, -self.k_offset * 8, self.z_offset * 20])
         self.parts.append({"part": part, "color": int(color), "R": R, "pos": pos, "note": note, "group": group})
 
     def fill(self, x, z, layers, color):
@@ -211,16 +212,16 @@ class Build(Placer):
         if not self.vox:
             return
         xs, zs, ks = zip(*self.vox)
-        ox, oz = min(xs), min(zs)
-        W, L, H = max(xs) - ox + 1, max(zs) - oz + 1, max(ks) + 2
+        ox, oz, ok = min(xs), min(zs), min(ks)
+        W, L, H = max(xs) - ox + 1, max(zs) - oz + 1, max(ks) - ok + 2
         col = -np.ones((W, L, H), int)
         for (x, z, k), c in self.vox.items():
             if (x, z, k) not in self.solid:
-                col[x - ox, z - oz, k] = c
+                col[x - ox, z - oz, k - ok] = c
         solid = np.zeros((W, L, H), bool)
         for (x, z, k) in self.solid:
-            if 0 <= x - ox < W and 0 <= z - oz < L and 0 <= k < H:
-                solid[x - ox, z - oz, k] = True
+            if 0 <= x - ox < W and 0 <= z - oz < L and 0 <= k - ok < H:
+                solid[x - ox, z - oz, k - ok] = True
         used = col < 0
         # Voxels cachés (entourés de tous côtés par de la matière) : une seule couleur, pour que les
         # plaques de remplissage puissent faire le pont entre des zones de couleurs différentes.
@@ -247,7 +248,7 @@ class Build(Placer):
                             avail[i:i + di, j:j + dj] = False
                             for kk in range(k, k + dk):
                                 used[i:i + di, j:j + dj, kk] = True
-                            self._flat(part, int(cc[0, 0]), i + ox, j + oz, k, di, dj, None, kind)
+                            self._flat(part, int(cc[0, 0]), i + ox, j + oz, k + ok, di, dj, None, kind)
 
         for k in range(H):
             # briques : 3 couches identiques et libres
@@ -277,10 +278,12 @@ class Build(Placer):
         doc = {"subject": f"lego_{self.subject}", "source": "conception manuelle (Claude)",
                "created": datetime.now().isoformat(timespec="seconds"), "parts": parts}
         dest = ROOT / "imgs" / f"lego_{self.subject}" / "assemblage.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():
             dest.with_suffix(".json.bak").write_text(dest.read_text())
         dest.write_text(json.dumps(doc, ensure_ascii=False))
         ldr = ROOT / "out" / f"{self.subject}_conception.ldr"
+        ldr.parent.mkdir(parents=True, exist_ok=True)
         lines = [f"0 {self.subject}", "0 Author: Brick Forge (conception)", ""]
         lines += [f"1 {p['color']} " + " ".join(f"{v:g}" for v in p["m"]) + f" {p['part']}.dat" for p in parts]
         ldr.write_text("\n".join(lines) + "\n")

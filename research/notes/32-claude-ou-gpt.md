@@ -13,7 +13,7 @@ metrics: pièces = 85 (Claude) contre 146 (GPT) ; temps = 8,2 min contre 16 min 
 Savoir si le modèle compte autant que l'environnement : BrickBench met en avant les constructions d'Astra.
 
 ## Protocole
-- Même environnement (BrickAgent, conteneur Docker de BrickBench, sans recherche web), même consigne que le chat de la [note 31](/research/notes/31-atelier-ou-brickagent.md).
+- Même environnement (BrickAgent, conteneur Docker de BrickBench, sans recherche web), même consigne que le chat de la [note 31](#/note/31-atelier-ou-brickagent).
 - GPT-6.2 Astra via Codex (`model_reasoning_effort=high`), Claude Opus 5.5 comme agent.
 - Un seul essai par modèle. Rendu BrickNet-Render, mêmes vues.
 

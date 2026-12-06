@@ -29,3 +29,6 @@ stylisé (corps court et haut, grandes pattes, petit cou) et la v2 en a hérité
 **Les proportions se prennent sur la photo, les détails sur le concept.** La liste de pièces de Gemini est utile : elle donne les bonnes familles (SNOT, cônes, plaques rondes, cornes) et facilite beaucoup la conception. Ses quantités et sa notice ne sont pas fiables.
 
 Ouvrir le modèle : [v1](#/sujet/lego_chevre_v1/modele) · [v2](#/sujet/lego_chevre_v2/modele) · [v3](#/sujet/lego_chevre_v3/modele).
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `designs/chevre_v1.py` est maintenant `projets/designs/chevre_v1.py`.*

@@ -22,10 +22,10 @@ import torch
 
 from brickforge import buildcheck as bc
 from atelier import geom
-from atelier.engine import Scene, clash, named_snaps
+from atelier.engine import clash, named_snaps
 from copilote.builder import ecrire_ldr, pose_reelle
 from copilote.jeu import ORIENTS, PORTEE, RECENTES
-from copilote.variantes import AUTOCAST, Modele, ORDRES, Tables, appareil
+from copilote.variantes import AUTOCAST, BASE, Modele, ORDRES, Tables, appareil
 
 NEG = -1e4
 RACINES_DEFAUT = [
@@ -67,7 +67,7 @@ class Simulateur:
         self.dev = dev or appareil()
         self.T = Tables(jeu, self.dev)
         ck = torch.load(modele_path, map_location=self.dev)
-        self.cfg = ck["cfg"]
+        self.cfg = dict(BASE, **ck["cfg"])
         self.K = self.cfg["K"]
         self.ordre = ORDRES[self.cfg["ordre"]]
         self.net = Modele(self.cfg, len(self.T.mots), self.T).to(self.dev).eval()
@@ -298,16 +298,19 @@ def simuler_libre(sim: Simulateur, racine: dict, pieces: int, contraindre_points
     for _ in range(pieces - 1):
         cands = sim.tirer_lot(parts, parents, m=1, contraindre_points=contraindre_points, top_k=top_k, top_p=top_p)
         if not cands:
-            cause = "aucun_candidat"
+            if not coll_cassee:
+                cause = "aucun_candidat"
             break
         acc = cands[0]
         pose = pose_reelle(acc, parts)
         if pose is None:
-            cause = "point_absent"
+            if not coll_cassee:
+                cause = "point_absent"
             break
         c = scene.controler(pose)
         if c["liens"] == 0:
-            cause = "non_reliee"
+            if not coll_cassee:
+                cause = "non_reliee"
             break
         survie_conn += 1
         if not coll_cassee:

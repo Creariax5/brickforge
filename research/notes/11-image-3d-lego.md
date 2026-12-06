@@ -7,7 +7,7 @@ cover: /research/assets/11-cover.jpg
 summary: Au lieu de deviner le volume à partir de 5 vues, on demande à un modèle image → 3D pré-entraîné (Hunyuan3D 2.1, sur le Mac Studio) de reconstruire l'objet en 3D à partir d'une seule image. Notre constructeur couche par couche le transforme ensuite en figurine LEGO montable.
 tags: brickheadz, image-3d, hunyuan3d, construction
 live: i3d
-metrics: Donald (photo officielle) : volume 0,70 ; face juste 45 % ; 0 pièce qui vole ; ≈ 3 min 40 s par image sur le Mac
+metrics: Volume (Donald, photo officielle)=0,70 ; Face juste=45 % ; Pièces qui volent=0 ; Temps=≈ 3 min 40 s par image sur le Mac
 ---
 
 ## Pourquoi

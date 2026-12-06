@@ -23,7 +23,7 @@ Les données (`data/`) restent hors dépôt, à la racine.
 ```
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/pip install -e .      # rend importables brickforge, lab, calibrage, atelier, copilote, designs
+.venv/bin/pip install -e .      # rend importables brickforge, lab, calibrage, atelier, copilote, designs, banc
 ```
 Le premier lancement télécharge le modèle de détourage rembg (~180 Mo, dans `~/.rembg`).
 
@@ -85,11 +85,12 @@ créer `research/notes/NN-titre.md` avec un en-tête :
 ```
 ---
 title: …
-date: 2026-11-25
+date: AAAA-MM-JJ                       (date de création)
 authors: Prénom Nom, Claude (Anthropic)
 status: en cours | terminé | écarté | archivé
 summary: une phrase
-cover: /research/assets/image.png   (ou /thumb/imgs/<sujet>/<vue>.jpeg?w=640)
+cover: /research/assets/NN-cover.jpg    (toujours une image de présentation)
+tags: …
 metrics: Libellé=valeur ; Autre=valeur
 live: training | compare            (optionnel : suivi en direct intégré)
 subject: lego_tortue                (pour live: compare)

@@ -117,3 +117,6 @@ Arrêter les variantes d'architecture et tester les **données**, sur la base r3
 - **Sous-modèles** (tête, jambe…) extraits comme modèles à part.
 - **Taille du modèle** (17, 50, 100 M) seulement une fois qu'il y a plus de données.
 - Pour le verrou restant : un pointeur sur les **points réels** de la porteuse.
+
+---
+*Erratum (2026-12-06) : le résumé dit « en 1,4 fois moins de temps ». C'est inexact : les deux variantes ont tourné 40 min chacune ; 32 voisines font 1,4 fois plus de pas dans le même temps (15 316 contre 11 099), comme l'indique la section « Lecture ».*

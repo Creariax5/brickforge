@@ -108,6 +108,8 @@ Chaque pièce expose ses points d'accroche nommés, calculés depuis la LDCad Sh
 
 ## 6. Les outils
 
+**État (2026-12-06) : noms finaux.** Ce chapitre garde les noms du plan initial ; les noms qui font foi sont ceux du code (`apps/atelier/server.py`) : `color_find` au lieu de `color_match`, `copy` au lieu de `copy_group`, `attach(spin=…, slide=…)` au lieu de `attach(angle=…)` (voir aussi §9).
+
 Règles communes :
 - Chaque outil qui modifie le modèle renvoie le **contrôle incrémental** (§6.4) : `ok`, ou bien la liste des problèmes nouveaux, avec la cause et une piste de correction.
 - Toutes les réponses sont du JSON compact plus une ligne de résumé en français. Les images sont des PNG de 512 px au plus, sauf demande contraire.
@@ -217,7 +219,7 @@ Le défi costume (note 17), refait avec l'Atelier :
 
 1. `model_new("costume")`, `image_load("cible.jpeg")`.
 2. `image_zoom` sur les cheveux, le visage, le corps et le socle ; `image_regions` → les couleurs LDraw.
-3. `prior_nearest(image)` → Marty McFly. `prior_skeleton("41611-1:2")` → noyau de tête, cadre du corps, socle.
+3. `prior_nearest(image)` → Marty McFly. `prior_skeleton("41611-1:1")` → noyau de tête, cadre du corps, socle.
 4. `recolor(group="veste", color=bleu marine)`, `delete(group="accessoire")`.
 5. `prior_modules("col en V")` → deux modules officiels. `prior_insert`. Le contrôle signale qu'une pièce de la chemise d'origine fait collision ; Claude l'enlève.
 6. `free_snaps(zone="dessus de tête")`, puis `attach("15068", brun, my_snap="F1", to="p88.M2")` pour un rouleau, et `mirror(group="frange")` pour l'autre.
@@ -270,7 +272,7 @@ Ce qui a demandé environ 200 lignes de Python et plusieurs reprises (frange qui
 
 ### État au 01/12/2026 : V1 livrée
 
-- 42 outils MCP. Nouveaux :
+- 43 outils MCP. Nouveaux :
   - images : `image_load`, `image_zoom`, `image_regions` ;
   - comparaisons : `compare_image`, `side_by_side`, `compare_volume` ;
   - Gemini : `concept_generate` ;
@@ -324,7 +326,7 @@ Les six questions de la version 0.1, tranchées le 01/12/2026 avec un seul crit�
 5. **Charnières et clips à angle libre : oui, ajoutés au moteur en V1.**
    - C'est nécessaire pour l'objectif 1 (revers en biais, col en V de la note 17, oreilles inclinées), et encore plus pour l'objectif 2 (cous, queues, ailes).
    - `buildcheck` apprend les liaisons qui tournent : barre dans un clip (rotation autour de la barre en plus du glissement), charnières de plaques et de briques, charnières à crans (angles permis seulement), rotules.
-   - `attach` reçoit un paramètre `angle`. Le contrôle des collisions se fait à l'angle demandé.
+   - `attach` reçoit les paramètres `spin` et `slide` (rotation autour de l'axe et glissement). Le contrôle des collisions se fait à l'angle demandé.
 6. **Accès simultané : chaque écriture porte la version qu'elle modifie.**
    - Si le modèle a changé entre-temps (par exemple, Florian a déplacé une pièce dans l'app), l'écriture est refusée. La réponse donne la nouvelle version et ce qui a changé. Claude relit et refait son action sur la bonne base.
    - Aucune écriture n'écrase une autre en silence.
