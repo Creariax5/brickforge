@@ -23,14 +23,16 @@ const MAX_SAMPLES = 2000;
 
 export async function open(ctx) {
   const box = ctx.three.box;
-  box.querySelector(".hd-overlay")?.remove();
+  const prev = box.querySelector(".hd-overlay");
+  if (prev) { if (prev._close) prev._close(); else prev.remove(); }
   const ov = document.createElement("div");
   ov.className = "hd-overlay pt-overlay";
   ov.innerHTML = `<div class="hd-card"><b>Cycles temps réel</b><div class="hd-bar"><i style="width:15%"></i></div>
     <small class="hd-msg">Préparation des pièces biseautées (Blender)…</small><button class="btn small hd-cancel">Fermer</button></div>`;
   box.append(ov);
   let closed = false, cleanup = () => {};
-  const close = () => { closed = true; cleanup(); ov.remove(); };
+  const close = () => { if (closed) return; closed = true; cleanup(); ov.remove(); };
+  ov._close = close;
   ov.querySelector(".hd-cancel").onclick = close;
   const msg = ov.querySelector(".hd-msg"), bar = ov.querySelector(".hd-bar i");
   try {
@@ -119,6 +121,7 @@ export async function open(ctx) {
 
     let raf = 0;
     const loop = () => {
+      if (!ov.isConnected) { close(); return; }
       raf = requestAnimationFrame(loop);
       controls.update();
       if (pt.samples < MAX_SAMPLES) pt.renderSample();

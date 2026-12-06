@@ -65,6 +65,7 @@ async function ensureSamData() {          // données SAM (vérité terrain, dé
 }
 
 async function selectSubject(name, runId) {
+  await flushGtSave();
   S.subject = name;
   localStorage.setItem("bf.subject", name);
   S.detail = await api(`/api/subjects/${name}`);
@@ -375,13 +376,27 @@ function changed() {
   $("#saveState").textContent = "Modifié…";
   renderOverlay();
   clearTimeout(S.saveTimer);
+  const saveSubj = S.subject, payload = JSON.stringify(S.gt);
+  S.pendingSave = { subject: saveSubj, payload };
   S.saveTimer = setTimeout(async () => {
+    S.saveTimer = null;
+    S.pendingSave = null;
     try {
-      await api(`/api/subjects/${S.subject}/gt`, { method: "PUT", body: JSON.stringify(S.gt) });
-      $("#saveState").textContent = "Enregistré";
-      refreshEval();
-    } catch (e) { $("#saveState").textContent = "Échec de l'enregistrement : " + e.message; }
+      await api(`/api/subjects/${saveSubj}/gt`, { method: "PUT", body: payload });
+      if (S.subject === saveSubj) {
+        $("#saveState").textContent = "Enregistré";
+        refreshEval();
+      }
+    } catch (e) { if (S.subject === saveSubj) $("#saveState").textContent = "Échec de l'enregistrement : " + e.message; }
   }, 500);
+}
+async function flushGtSave() {
+  if (!S.saveTimer || !S.pendingSave) return;
+  clearTimeout(S.saveTimer);
+  S.saveTimer = null;
+  const { subject, payload } = S.pendingSave;
+  S.pendingSave = null;
+  try { await api(`/api/subjects/${subject}/gt`, { method: "PUT", body: payload }); } catch (e) { /* */ }
 }
 
 // ------------------------------------------------------------------ annoter : souris et clavier
@@ -409,6 +424,7 @@ function bindCanvas() {
   const wrap = $("#canvasWrap");
   let drag = null;
   wrap.addEventListener("wheel", (e) => {
+    if (!S.view) return;
     e.preventDefault();
     const r = wrap.getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
@@ -419,12 +435,12 @@ function bindCanvas() {
     S.view.s = s; applyView(); renderOverlay();
   }, { passive: false });
   wrap.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 && e.button !== 1) return;
+    if (!S.view || (e.button !== 0 && e.button !== 1)) return;
     drag = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false, target: e.target };
     wrap.setPointerCapture(e.pointerId);
   });
   wrap.addEventListener("pointermove", (e) => {
-    if (!drag) return;
+    if (!drag || !S.view) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; wrap.classList.add("panning"); }
     if (drag.moved) { S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; applyView(); }
@@ -706,8 +722,9 @@ function openLightbox(src) {
 
 // ------------------------------------------------------------------ tâches
 
-let lastJobsState = "";
+let lastJobsState = "", pollJobsTimer = null;
 async function pollJobs() {
+  clearTimeout(pollJobsTimer);
   let jobs = [];
   try { jobs = await api("/api/jobs"); } catch (e) { /* serveur redémarré */ }
   const bar = $("#jobbar");
@@ -730,14 +747,16 @@ async function pollJobs() {
     if (done && done.subject === S.subject) { await selectSubject(S.subject, done.run); renderAll(); }
   }
   lastJobsState = state;
-  setTimeout(pollJobs, active.length ? 1500 : 5000);
+  clearTimeout(pollJobsTimer);
+  pollJobsTimer = setTimeout(pollJobs, active.length ? 1500 : 5000);
 }
 async function startRun(model) {
   try {
     await api("/api/runs", { method: "POST", body: JSON.stringify({ subject: S.subject, model, reuse: $("#reuseSeg").checked, label: $("#runLabel").value }) });
     $("#runLabel").value = "";
     lastJobsState = lastJobsState || "[]";
-    setTimeout(pollJobs, 300);
+    clearTimeout(pollJobsTimer);
+    pollJobsTimer = setTimeout(pollJobs, 300);
   } catch (e) { alertBar(e.message); }
 }
 function alertBar(msg) {

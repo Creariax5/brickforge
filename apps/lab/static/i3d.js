@@ -4,7 +4,7 @@
 
 const I3D = (() => {
   const geo = {};
-  let colors = null, three = null, list = null, cur = null, kind = "couches";
+  let colors = null, three = null, list = null, cur = null, kind = "couches", reqSeq = 0;
   const PANES = [["mesh", "Modèle 3D généré"], ["lego", "Figurine LEGO construite"], ["ref", "Officielle"]];
 
   const f32 = (b64) => { const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return new Float32Array(buf.buffer); };
@@ -99,18 +99,22 @@ const I3D = (() => {
   }
 
   async function show(name) {
-    if (!three) return;
+    if (!three || !name) return;
     const it = list.find((x) => x.name === name);
+    if (!it) return;
+    const mySeq = ++reqSeq;
     const st = three.stage.querySelector(".bhg-status");
     st.textContent = "Chargement…";
     three.photo.src = it.img || "";
     if (kind === "fill" && !it.fill) kind = "couches";
     const has = kind === "fill" ? !!it.fill : it.built;
     const [glb, lg] = await Promise.all([loadGLB(it.glb), has ? api(`/api/i3d/${name}/lego?kind=${kind}`) : Promise.resolve({ lego: [], ref: null })]);
-    three.stage.parentElement.querySelectorAll(".i3d-kind button").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.k === kind)); b.disabled = b.dataset.k === "fill" && !it.fill; });
+    if (!three || mySeq !== reqSeq) return;
+    const wrap = three.stage.closest(".bhg");
+    if (wrap) wrap.querySelectorAll(".i3d-kind button").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.k === kind)); b.disabled = b.dataset.k === "fill" && !it.fill; });
     await loadGeo([...lg.lego, ...(lg.ref || [])].map((p) => p.part));
-    if (!three) return;
-    three.roots.forEach((r, i) => three.scenes[i].remove(r));
+    if (!three || mySeq !== reqSeq) return;
+    three.roots.forEach((r, i) => { three.scenes[i].remove(r); r.traverse((o) => o.geometry && o.geometry.dispose()); });
     const lego = legoMesh(lg.lego);
     const ref = lg.ref ? legoMesh(lg.ref) : new THREE.Group();
     // le maillage généré : même orientation que pour la construction (quart de tour `yaw`), même hauteur que la figurine
@@ -141,7 +145,7 @@ const I3D = (() => {
     st.textContent = kind === "fill" && sf
       ? `Silhouettes vs modèle 3D : face ${Math.round(sf.face * 100)} % · profil ${Math.round(sf.profil * 100)} % · dessus ${Math.round(sf.dessus * 100)} % · volume ${Math.round(sf.volume * 100)} %`
       : mm ? `Comparée à l'officielle : volume ${mm.iou3d} · face juste ${Math.round(mm.front_acc * 100)} %` : "";
-    const sel = three.stage.parentElement.querySelector("select");
+    const sel = wrap && wrap.querySelector("select");
     if (sel) sel.value = name;
   }
 
@@ -159,7 +163,7 @@ const I3D = (() => {
     host.replaceChildren(h("div", { class: "bhg" },
       h("div", { class: "bhg-bar" }, h("button", { class: "tool", onclick: () => step(-1) }, "←"), sel, h("button", { class: "tool", onclick: () => step(1) }, "→"),
         h("span", { class: "i3d-kind" }, [["couches", "Couches (couleurs)"], ["fill", "Remplissage optimisé"]].map(([k, t]) =>
-          h("button", { class: "tool", "data-k": k, "aria-pressed": String(k === kind), onclick: () => { kind = k; show(cur); } }, t))),
+          h("button", { class: "tool", "data-k": k, "aria-pressed": String(k === kind), onclick: () => { kind = k; if (cur) show(cur); } }, t))),
         h("small", { class: "muted" }, "Glisser pour tourner · molette pour zoomer · les trois tournent ensemble")),
       h("div", { class: "i3d-row" }, h("figure", { class: "i3d-in" }, photo, h("figcaption", {}, "Image d'entrée")), stage)));
     setup(stage);

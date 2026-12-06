@@ -300,12 +300,12 @@ const partName = (p) => (S.catalog.parts.find((x) => x.part === p) || {}).name |
 // Prédictions sur les vraies vues Gemini d'un sujet
 async function geminiPredictions(btn) {
   const subject = "lego_tortue";
-  const det = await api(`/api/subjects/${subject}`);
-  const views = det.views;
   const grid = $("#trGemini");
   btn.disabled = true; btn.textContent = "Analyse en cours… (~30 s)";
   grid.replaceChildren(h("p", { class: "muted" }, "Le modèle analyse les 6 vues Gemini sur le Mac Studio…"));
   try {
+    const det = await api(`/api/subjects/${subject}`);
+    const views = det.views;
     const r = await api("/api/train/predict", { method: "POST", body: JSON.stringify({ images: views.map((v) => v.url.replace(/^\//, "")), imgsz: 1024 }) });
     grid.replaceChildren(...r.results.map((res, i) => {
       const v = views[i];

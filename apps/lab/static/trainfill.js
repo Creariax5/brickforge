@@ -138,7 +138,7 @@ const TRF = (() => {
     const d = await api(`/api/train-fill/model/${encodeURIComponent(file)}`);
     await loadGeo(d.placed.map((p) => p.part));
     if (!three || curModel !== file) return;
-    if (three.root) three.scene.remove(three.root);
+    if (three.root) { three.scene.remove(three.root); three.root.traverse((o) => o.geometry && o.geometry.dispose()); }
     three.root = build(d.placed); three.scene.add(three.root);
     const bb = new THREE.Box3().setFromObject(three.root), c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3());
     const dist = Math.max(s.x, s.y) * 2.6;
@@ -197,6 +197,9 @@ const TRF = (() => {
   }
 
   async function mount(host) {
+    if (timer) { clearInterval(timer); timer = null; }
+    curModel = null;
+    autoModel = true;
     const stage = h("div", { class: "trf-stage" });
     ui = { root: h("div", { class: "trf" }), head: h("div", { class: "trf-head" }), kpis: h("div", { class: "trf-kpis" }), chart: h("div", {}), loss: h("div", {}),
       ceil: h("div", {}), experts: h("p", { class: "trf-small" }), log: h("div", { class: "trf-log" }), modelInfo: h("div", { class: "trf-minfo" }),

@@ -50,7 +50,8 @@ window.renderNav = function renderNav() {
 };
 
 function parseRoute() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const safeDec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(safeDec);
   if (parts[0] === "note" && parts[1]) return { kind: "note", id: parts[1] };
   if (parts[0] === "sujet" && parts[1]) return { kind: "subject", subject: parts[1], tab: parts[2] || "modele" };
   if (parts[0] === "bac-a-sable") return { kind: "sandbox" };
@@ -165,9 +166,9 @@ async function pageNote(id) {
     n.metrics.length ? h("dl", { class: "kpis" }, n.metrics.map((m) => kpiTile(m.label, m.value))) : null,
     g3d || "",
     body,
-    n.live ? h("h2", { class: "sec live-title" }, h("i", { class: "dot run" }), "Suivi en direct") : "");
+    n.live && !g3d ? h("h2", { class: "sec live-title" }, h("i", { class: "dot run" }), "Suivi en direct") : "");
   if (g3d) (n.live === "i3d" ? I3D.mount(g3d) : n.live === "fill-live" ? FLV.mount(g3d) : n.live === "train-fill" ? TRF.mount(g3d) : BHG.mount(g3d, body));
-  else body.querySelectorAll("img").forEach((img) => img.addEventListener("click", () => openLightbox(img.src.replace(/\/thumb\/(.*?)\?w=\d+/, "/$1"))));
+  if (n.live !== "galerie-bh") body.querySelectorAll("img").forEach((img) => img.addEventListener("click", () => openLightbox(img.src.replace(/\/thumb\/(.*?)\?w=\d+/, "/$1"))));
   const panels = ["page-note"];
   if (n.live === "training") {
     S.tab = "entrainement";
@@ -209,11 +210,14 @@ async function pageSubject(name, tabId) {
 
 // ------------------------------------------------------------------ indicateur en direct (Mac Studio)
 
-let liveTimer = null, liveData = null;
+let liveTimer = null, liveData = null, liveInFlight = false;
 async function updateLive() {
+  if (liveInFlight) return;
+  liveInFlight = true;
   clearTimeout(liveTimer);
   try { liveData = await api("/api/train/status"); }
   catch (e) { liveData = null; }
+  finally { liveInFlight = false; }
   const b = $("#liveBadge");
   if (liveData) {
     const ep = Math.max((liveData.epochs || []).length, liveData.current_epoch || 0);
@@ -227,6 +231,7 @@ async function updateLive() {
   } else {
     b.hidden = true;
   }
+  clearTimeout(liveTimer);
   liveTimer = setTimeout(updateLive, 15000);
 }
 

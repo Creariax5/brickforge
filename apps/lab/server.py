@@ -67,9 +67,37 @@ from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 
 
+@app.middleware("http")
+async def refuse_autre_origine(request, call_next):
+    """Anti-CSRF : une page d'un autre site ne peut pas modifier le Lab (en-tête Origin absent = curl, scripts : accepté)."""
+    origin = request.headers.get("origin")
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and origin:
+        port = (request.scope.get("server") or ("", 8000))[1]
+        if origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "origine refusée"}, status_code=403)
+    return await call_next(request)
+
+
 # ---------------------------------------------------------------- utilitaires
 
+def _safe_seg(val: str, label: str = "identifiant") -> str:
+    import re
+    if not val or val in (".", "..") or not re.fullmatch(r"[A-Za-z0-9._-]+", val):
+        raise HTTPException(400, f"{label} invalide")
+    return val
+
+
+def _safe_rel(rel: str) -> str:
+    import re
+    if not rel or rel.startswith("/") or ".." in Path(rel).parts or not re.fullmatch(r"[A-Za-z0-9._/-]+", rel):
+        raise HTTPException(400, "chemin refusé")
+    return rel
+
+
 def view_path(subject: str, view: str) -> Path | None:
+    if not subject or subject in (".", "..") or "/" in subject or "\\" in subject:
+        return None
     for ext in (".jpeg", ".jpg", ".png", ".webp"):
         p = IMGS / subject / f"{view}{ext}"
         if p.exists():
@@ -83,14 +111,17 @@ _size_cache: dict[str, tuple[int, int]] = {}
 def image_size(path: Path) -> tuple[int, int]:
     key = f"{path}:{path.stat().st_mtime}"
     if key not in _size_cache:
-        h, w = cv2.imread(str(path)).shape[:2]
+        img = cv2.imread(str(path))
+        if img is None:
+            raise HTTPException(500, f"image illisible : {path.name}")
+        h, w = img.shape[:2]
         _size_cache[key] = (w, h)
     return _size_cache[key]
 
 
 def code_version() -> str:
     h = hashlib.sha1()
-    for f in sorted((ROOT / "brickforge").glob("*.py")):
+    for f in sorted((ROOT / "moteur" / "brickforge").glob("*.py")):
         h.update(f.read_bytes())
     return h.hexdigest()[:8]
 
@@ -119,10 +150,11 @@ def run_summary(subject: str, rd: Path, gt: dict | None) -> dict:
         out["unknown"] = sum(1 for p in pieces if not p.get("part"))
         if gt and gt.get("pieces"):
             img = view_path(subject, MAIN_VIEW)
-            m = evaluate(gt, pieces, image_size(img))
-            m.pop("pairs", None)
-            m.pop("errors", None)
-            out["metrics"] = m
+            if img is not None:
+                m = evaluate(gt, pieces, image_size(img))
+                m.pop("pairs", None)
+                m.pop("errors", None)
+                out["metrics"] = m
     model = read_json(rd / "model.json")
     if model:
         out["model_parts"] = model.get("nParts")
@@ -183,17 +215,18 @@ def _run_job(job):
                 shutil.copy(prev / "segments.jpg", rd / "segments.jpg")
             meta["segments_from"] = prev.name
         elif MODELS[model]["remote"]:
+            import shlex
             _log(job, "envoi du code et des images au Mac Studio")
             rsh = " ".join(SSH)
-            _sh(job, ["rsync", "-az", "-e", rsh, "--exclude", "__pycache__", str(ROOT / "moteur" / "brickforge"),
+            _sh(job, ["rsync", "-azs", "-e", rsh, "--exclude", "__pycache__", str(ROOT / "moteur" / "brickforge"),
                       f"{REMOTE}:brickforge/"])
-            _sh(job, ["rsync", "-az", "-e", rsh, str(IMGS / subject), f"{REMOTE}:brickforge/imgs/"])
+            _sh(job, ["rsync", "-azs", "-e", rsh, str(IMGS / subject), f"{REMOTE}:brickforge/imgs/"])
             _log(job, "découpage SAM complet sur le Mac Studio")
             rel = f"imgs/{subject}/{img.name}"
             _sh(job, SSH + [REMOTE, f"cd ~/brickforge && BRICKFORGE_RACINE=$HOME/brickforge PYTORCH_ENABLE_MPS_FALLBACK=1 env/bin/python -m "
-                                    f"brickforge.segment {rel} --model {model} --points 64 --out runs/{rid} --name segments"],
+                                    f"brickforge.segment {shlex.quote(rel)} --model {shlex.quote(model)} --points 64 --out {shlex.quote(f'runs/{rid}')} --name segments"],
                 timeout=3600)
-            _sh(job, ["rsync", "-az", "-e", rsh, f"{REMOTE}:brickforge/runs/{rid}/", str(rd) + "/"])
+            _sh(job, ["rsync", "-azs", "-e", rsh, f"{REMOTE}:brickforge/runs/{rid}/", str(rd) + "/"])
         else:
             _log(job, "découpage MobileSAM sur ce PC (mémoire limitée à 3 Go)")
             _sh(job, ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=3G", "-p", "MemorySwapMax=0",
@@ -267,6 +300,7 @@ def subjects():
 
 @app.get("/api/subjects/{subject}")
 def subject(subject: str):
+    _safe_seg(subject, "sujet")
     d = IMGS / subject
     if not d.is_dir():
         raise HTTPException(404, "sujet inconnu")
@@ -288,16 +322,21 @@ def subject(subject: str):
 
 @app.get("/api/subjects/{subject}/runs/{rid}/pieces")
 def run_pieces(subject: str, rid: str):
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
     p = read_json(RUNS / subject / rid / "pieces.json")
     if p is None:
         raise HTTPException(404, "pas de pièces pour ce lancement")
     gt = load_gt(IMGS / subject / f"gt_{MAIN_VIEW}.json")
-    ev = evaluate(gt, p, image_size(view_path(subject, MAIN_VIEW))) if gt and gt.get("pieces") else None
+    img = view_path(subject, MAIN_VIEW)
+    ev = evaluate(gt, p, image_size(img)) if gt and gt.get("pieces") and img is not None else None
     return {"pieces": p, "eval": ev}
 
 
 @app.get("/api/subjects/{subject}/runs/{rid}/model")
 def run_model(subject: str, rid: str):
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
     m = read_json(RUNS / subject / rid / "model.json")
     if m is None:
         raise HTTPException(404, "pas de modèle 3D pour ce lancement")
@@ -306,8 +345,10 @@ def run_model(subject: str, rid: str):
 
 @app.delete("/api/subjects/{subject}/runs/{rid}")
 def delete_run(subject: str, rid: str):
-    rd = RUNS / subject / rid
-    if not (rd / "meta.json").exists():
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
+    rd = (RUNS / subject / rid).resolve()
+    if not rd.is_relative_to(RUNS.resolve()) or not (rd / "meta.json").exists():
         raise HTTPException(404, "lancement inconnu")
     shutil.rmtree(rd)
     return {"ok": True}
@@ -315,6 +356,8 @@ def delete_run(subject: str, rid: str):
 
 @app.patch("/api/subjects/{subject}/runs/{rid}")
 def label_run(subject: str, rid: str, body: dict = Body(...)):
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
     mp = RUNS / subject / rid / "meta.json"
     meta = read_json(mp)
     if meta is None:
@@ -326,11 +369,15 @@ def label_run(subject: str, rid: str, body: dict = Body(...)):
 
 @app.get("/api/subjects/{subject}/gt")
 def get_gt(subject: str):
+    _safe_seg(subject, "sujet")
     return load_gt(IMGS / subject / f"gt_{MAIN_VIEW}.json") or {"view": MAIN_VIEW, "pieces": []}
 
 
 @app.put("/api/subjects/{subject}/gt")
 def put_gt(subject: str, doc: dict = Body(...)):
+    _safe_seg(subject, "sujet")
+    if not (IMGS / subject).is_dir():
+        raise HTTPException(404, "sujet inconnu")
     path = IMGS / subject / f"gt_{MAIN_VIEW}.json"
     if path.exists():  # une sauvegarde de la version précédente, au cas où
         shutil.copy(path, path.with_suffix(".json.bak"))
@@ -342,6 +389,8 @@ def put_gt(subject: str, doc: dict = Body(...)):
 
 @app.post("/api/subjects/{subject}/gt/from-run/{rid}")
 def gt_from_run(subject: str, rid: str, force: bool = False):
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
     path = IMGS / subject / f"gt_{MAIN_VIEW}.json"
     if path.exists() and not force:
         raise HTTPException(409, "une vérité terrain existe déjà")
@@ -357,21 +406,26 @@ def gt_from_run(subject: str, rid: str, force: bool = False):
 @app.post("/api/runs")
 def start_run(body: dict = Body(...)):
     subject, model = body.get("subject"), body.get("model", "mobile")
-    if model not in MODELS or not view_path(subject or "", MAIN_VIEW):
+    if not isinstance(subject, str):
+        raise HTTPException(400, "sujet invalide")
+    _safe_seg(subject, "sujet")
+    if model not in MODELS or not view_path(subject, MAIN_VIEW):
         raise HTTPException(400, "sujet ou modèle invalide")
-    job = {"id": len(JOBS) + 1, "subject": subject, "model": model, "reuse": bool(body.get("reuse", True)),
-           "label": body.get("label", ""), "status": "en attente", "log": [], "step": "en attente",
-           "created": time.time()}
     with _job_lock:
+        job = {"id": len(JOBS) + 1, "subject": subject, "model": model, "reuse": bool(body.get("reuse", True)),
+               "label": body.get("label", ""), "status": "en attente", "log": [], "step": "en attente",
+               "created": time.time()}
         JOBS.append(job)
-    return job
+        return dict(job)
 
 
 @app.get("/api/jobs")
 def jobs():
     now = time.time()
-    return [{**{k: v for k, v in j.items() if k != "log"}, "log": j["log"][-12:],
-             "elapsed": round((j.get("ended") or now) - j.get("started", now))} for j in JOBS[-10:]][::-1]
+    with _job_lock:
+        snap = list(JOBS[-10:])
+        return [{**{k: v for k, v in j.items() if k != "log"}, "log": list(j["log"][-12:]),
+                 "elapsed": round((j.get("ended") or now) - j.get("started", now))} for j in snap][::-1]
 
 
 @app.get("/api/runs")
@@ -413,6 +467,7 @@ def part_geometry(part: str):
 
 @app.get("/api/subjects/{subject}/assembly")
 def get_assembly(subject: str):
+    _safe_seg(subject, "sujet")
     a = read_json(IMGS / subject / ASSEMBLY)
     if a is None:
         raise HTTPException(404, "pas encore d'assemblage")
@@ -421,6 +476,9 @@ def get_assembly(subject: str):
 
 @app.put("/api/subjects/{subject}/assembly")
 def put_assembly(subject: str, doc: dict = Body(...)):
+    _safe_seg(subject, "sujet")
+    if not (IMGS / subject).is_dir():
+        raise HTTPException(404, "sujet inconnu")
     path = IMGS / subject / ASSEMBLY
     if path.exists():
         shutil.copy(path, path.with_suffix(".json.bak"))
@@ -431,6 +489,8 @@ def put_assembly(subject: str, doc: dict = Body(...)):
 
 @app.post("/api/subjects/{subject}/assembly/from-run/{rid}")
 def assembly_from_run(subject: str, rid: str, force: bool = False):
+    _safe_seg(subject, "sujet")
+    _safe_seg(rid, "lancement")
     path = IMGS / subject / ASSEMBLY
     if path.exists() and not force:
         raise HTTPException(409, "un assemblage existe déjà")
@@ -447,6 +507,7 @@ def assembly_from_run(subject: str, rid: str, force: bool = False):
 
 @app.get("/api/subjects/{subject}/assembly.ldr")
 def assembly_ldr(subject: str):
+    _safe_seg(subject, "sujet")
     from fastapi.responses import Response
     from brickforge.assemble import to_ldr
     a = get_assembly(subject)
@@ -463,6 +524,7 @@ _compare_running: dict[str, str] = {}
 
 @app.post("/api/subjects/{subject}/compare")
 def run_compare(subject: str, refit: bool = False):
+    _safe_seg(subject, "sujet")
     if not (IMGS / subject / ASSEMBLY).exists():
         raise HTTPException(400, "pas d'assemblage pour ce sujet")
     if _compare_running.get(subject) == "en cours":
@@ -482,6 +544,7 @@ def run_compare(subject: str, refit: bool = False):
 
 @app.get("/api/subjects/{subject}/compare")
 def get_compare(subject: str):
+    _safe_seg(subject, "sujet")
     doc = read_json(COMPARE / subject / "scores.json") or {}
     hist = []
     hp = COMPARE / subject / "history.jsonl"
@@ -658,8 +721,10 @@ def _fetch(rel: str) -> Path:
     else:
         dest = SYNTH_CACHE / rel
     if not dest.exists():
+        import shlex
+        _safe_rel(rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        data = _remote(f"cat {RBASE}/{rel}", binary=True)
+        data = _remote(f"cd {RBASE} && cat -- {shlex.quote(rel)}", binary=True)
         if not data:
             raise HTTPException(404, "fichier introuvable sur le Mac Studio")
         dest.write_bytes(data)
@@ -694,8 +759,11 @@ _pred_cache: dict = {}
 def train_predict(body: dict = Body(...)):
     """Prédictions du détecteur (dernier état de l'entraînement) sur des images du Mac Studio.
     body : {"images": ["out/synth/images/<id>.jpg" | "imgs/<sujet>/<vue>.jpeg"], "imgsz": 640}"""
+    import re
     import shlex
-    imgs = [i for i in body.get("images", []) if ".." not in i and (i.startswith("out/synth/images/") or i.startswith("imgs/"))]
+    imgs = [i for i in body.get("images", [])
+            if isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9._/-]+", i) and ".." not in Path(i).parts
+            and (i.startswith("out/synth/images/") or i.startswith("imgs/"))]
     if not imgs:
         raise HTTPException(400, "aucune image")
     imgsz = int(body.get("imgsz", 640))
@@ -707,17 +775,24 @@ def train_predict(body: dict = Body(...)):
         raise HTTPException(409, "Entraînement en cours sur le Mac Studio : les analyses sont possibles à la fin "
                                  "(les résultats déjà calculés restent affichés).")
     if todo:
-        subjects = {i.split("/")[1] for i in todo if i.startswith("imgs/")}
+        subjects = {i.split("/")[1] for i in todo if i.startswith("imgs/") and len(i.split("/")) >= 3}
         for sname in subjects:              # les vues Gemini doivent être présentes sur le Mac Studio
-            subprocess.run(["rsync", "-az", "-e", " ".join(SSH), str(IMGS / sname) + "/", f"{REMOTE}:brickforge/imgs/{sname}/"],
+            _safe_seg(sname, "sujet")
+            if not (IMGS / sname).is_dir():
+                raise HTTPException(404, f"sujet inconnu : {sname}")
+            subprocess.run(["rsync", "-azs", "-e", " ".join(SSH), str(IMGS / sname) + "/", f"{REMOTE}:brickforge/imgs/{sname}/"],
                            capture_output=True, timeout=60)
-        weights = f"runs/segment/{st.get('plots_run') or 'pieces_v1'}/weights/last.pt"
-        out = _remote(f"cd {RBASE} && env/bin/python -m brickforge.predict --weights {weights} --imgsz {imgsz} "
+        plots_run = str(st.get("plots_run") or "pieces_v1")
+        _safe_seg(plots_run, "run")
+        weights = f"runs/segment/{plots_run}/weights/last.pt"
+        out = _remote(f"cd {RBASE} && env/bin/python -m brickforge.predict --weights {shlex.quote(weights)} --imgsz {imgsz} "
                       + " ".join(shlex.quote(i) for i in todo) + " 2>/dev/null", timeout=180)
         try:
             res = json.loads(out[out.index("["):])
         except ValueError:
             raise HTTPException(502, "le modèle n'a pas répondu (pas encore de poids ?)")
+        if not isinstance(res, list) or len(res) < len(todo):
+            raise HTTPException(502, "réponse incomplète du détecteur")
         for rel, r in zip(todo, res):
             _pred_cache[(epoch, imgsz, rel)] = r
     return {"epoch": epoch, "results": [{**_pred_cache[(epoch, imgsz, i)], "path": i} for i in imgs]}
@@ -725,12 +800,19 @@ def train_predict(body: dict = Body(...)):
 
 @app.get("/api/train/file/{rel:path}")
 def train_file(rel: str):
-    if ".." in rel or not (rel.startswith("out/synth/images/") or rel.startswith("runs/segment/")):
+    import shlex
+    _safe_rel(rel)
+    if not (rel.startswith("out/synth/images/") or rel.startswith("runs/segment/")):
         raise HTTPException(400, "chemin refusé")
     if rel.startswith("runs/segment/"):              # courbes et aperçus : ils changent pendant l'entraînement
-        dest = SYNTH_CACHE / rel
+        dest = (SYNTH_CACHE / rel).resolve()
+        if not dest.is_relative_to(SYNTH_CACHE.resolve()):
+            raise HTTPException(400, "chemin refusé")
+        data = _remote(f"cd {RBASE} && cat -- {shlex.quote(rel)}", binary=True)
+        if not data:
+            raise HTTPException(404, "fichier introuvable sur le Mac Studio")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(_remote(f"cat {RBASE}/{rel}", binary=True))
+        dest.write_bytes(data)
         return FileResponse(dest)
     return FileResponse(_fetch(rel), headers={"Cache-Control": "private, max-age=3600"})
 
@@ -846,8 +928,10 @@ def _fill_info(p):
 
 @app.get("/api/i3d/{name}/lego")
 def i3d_lego(name: str, kind: str = "couches"):
-    b = ROOT / "data" / "hunyuan" / name / ("fill.json" if kind == "fill" else "build.json")
-    if "/" in name or not b.exists():
+    _safe_seg(name, "modèle")
+    base = (ROOT / "data" / "hunyuan").resolve()
+    b = (base / name / ("fill.json" if kind == "fill" else "build.json")).resolve()
+    if not b.is_relative_to(base) or not b.is_file():
         raise HTTPException(404, "pas encore construit")
     d = json.loads(b.read_text())
     if kind == "fill":
@@ -883,10 +967,11 @@ def overview():
 @app.get("/thumb/{rel:path}")
 def thumb(rel: str, w: int = 480):
     """Miniature JPEG mise en cache (les photos originales font 2 Mo)."""
+    import tempfile
     src = (ROOT / rel).resolve()
-    if ".." in rel or not any(str(src).startswith(str((ROOT / d).resolve())) for d in ("imgs", "research", "out")):
+    if ".." in Path(rel).parts or not any(src.is_relative_to((ROOT / d).resolve()) for d in ("imgs", "research", "out")):
         raise HTTPException(400, "chemin refusé")
-    if not src.exists():
+    if not src.is_file():
         raise HTTPException(404, "image introuvable")
     w = max(32, min(w, 1600))
     dest = THUMBS / f"{rel.replace('/', '__')}_{w}.jpg"
@@ -901,7 +986,13 @@ def thumb(rel: str, w: int = 480):
         if k < 1:
             img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
         THUMBS.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(dest), img, [cv2.IMWRITE_JPEG_QUALITY, 84])
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 84])
+        if not ok:
+            raise HTTPException(500, "encodage miniature échoué")
+        with tempfile.NamedTemporaryFile(dir=THUMBS, suffix=".tmp", delete=False) as tf:
+            tf.write(buf.tobytes())
+            tmp_name = tf.name
+        os.replace(tmp_name, dest)
     return FileResponse(dest, headers={"Cache-Control": "public, max-age=86400"})
 
 
@@ -945,6 +1036,8 @@ def sandbox_put(name: str, doc: dict = Body(...)):
 @app.post("/api/sandbox/{name}/rename")
 def sandbox_rename(name: str, body: dict = Body(...)):
     src, dst = _sb_path(name), _sb_path(str(body.get("to", "")))
+    if not src.exists():
+        raise HTTPException(404, "création introuvable")
     if dst.exists():
         raise HTTPException(409, "ce nom existe déjà")
     src.rename(dst)

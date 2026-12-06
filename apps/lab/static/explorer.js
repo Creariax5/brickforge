@@ -39,6 +39,7 @@ async function pageExplorer(num, file) {
   }
   if (num) return exDetail(num, file);
   exStop();
+  EX.model = null;
   $("#pageHead").replaceChildren(
     h("div", { class: "ph-meta" }, h("span", {}, "Données"), h("span", {}, "/"), h("span", {}, "Rebrickable (inventaires) · OMR LDraw (3D, licence CCAL 2.0)")),
     h("h1", {}, "Explorateur de vrais sets"),
@@ -148,6 +149,10 @@ async function exDetail(num, file) {
   }
   const set = EX.cur;
   const m = set.models.find((x) => x.file === file) || set.models[0];
+  if (!m) {
+    el.replaceChildren(h("p", { class: "muted" }, "Aucun modèle 3D disponible pour ce set."));
+    return;
+  }
   el.replaceChildren(...kids(
     set.models.length > 1 ? h("nav", { class: "subtabs ex-models" }, set.models.map((x) =>
       h("a", { class: "subtab", href: `#/explorateur/${encodeURIComponent(num)}/${encodeURIComponent(x.file)}`, "aria-current": String(x.file === m.file) },
@@ -170,9 +175,11 @@ async function exDetail(num, file) {
   $("#exPlay").onclick = exTogglePlay;
   exSide(set, m, null);
   exScene();
+  const myHash = location.hash;
   const model = await api(`/api/omr/set/${encodeURIComponent(num)}/model/${encodeURIComponent(m.file)}`);
-  if (location.hash.split("/")[2] !== encodeURIComponent(num)) return;   // l'utilisateur est parti
+  if (location.hash !== myHash) return;   // l'utilisateur est parti
   await exBuild(model);
+  if (location.hash !== myHash) return;
   exSide(set, m, model);
 }
 
@@ -207,7 +214,14 @@ function exSide(set, m, model) {
 
 function exScene() {
   const box = $("#ex3d");
-  if (EX.three) { box.prepend(EX.three.renderer.domElement); if (EX.three.photo) { EX.three.box.classList.remove("photo-stage"); box.classList.add("photo-stage"); } EX.three.box = box; EX.three.resize(); return; }
+  if (EX.three) {
+    box.prepend(EX.three.renderer.domElement);
+    if (EX.three.photo) { EX.three.box.classList.remove("photo-stage"); box.classList.add("photo-stage"); }
+    EX.three.box = box;
+    if (EX.three.ro) { EX.three.ro.disconnect(); EX.three.ro.observe(box); }
+    EX.three.resize();
+    return;
+  }
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   box.prepend(renderer.domElement);
@@ -221,16 +235,16 @@ function exScene() {
   controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   const root = new THREE.Group(); root.scale.set(1 / 20, -1 / 20, 1 / 20); scene.add(root);
   const resize = () => { const b = renderer.domElement.parentElement; if (!b) return; const w = b.clientWidth, hh = b.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); };
-  new ResizeObserver(resize).observe(box);
+  const ro = new ResizeObserver(resize); ro.observe(box);
   const loop = () => { if (S.tab === "explorer" && renderer.domElement.isConnected) { controls.update(); Photo.tick(EX.three); Photo.render(EX.three); } requestAnimationFrame(loop); };
-  EX.three = { renderer, scene, camera, controls, root, resize, box };
+  EX.three = { renderer, scene, camera, controls, root, resize, box, ro };
   resize(); loop();
   const mat = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
   EX.mats = { solid: mat({}), trans: mat({ transparent: true, opacity: 0.5, depthWrite: false }),
     hi: mat({ emissive: new THREE.Color("#00b8ff"), emissiveIntensity: 0.45 }),
     edge: new THREE.LineBasicMaterial({ color: 0x1b1b1b, transparent: true, opacity: 0.35 }) };
   window.addEventListener("keydown", (e) => {
-    if (S.tab !== "explorer" || !EX.model || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== "range") return;
+    if (S.tab !== "explorer" || !EX.model || !EX.three || !EX.three.renderer.domElement.isConnected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== "range") return;
     if (e.key === "ArrowLeft") { exGo(-1); e.preventDefault(); }
     else if (e.key === "ArrowRight") { exGo(1); e.preventDefault(); }
     else if (e.key === " ") { exTogglePlay(); e.preventDefault(); }
@@ -339,6 +353,7 @@ function exStop() {
 
 async function exInventory(s) {
   exStop();
+  EX.model = null;
   const el = $("#page-explorer");
   $("#pageHead").replaceChildren(
     h("div", { class: "ph-subject" }, h("img", { src: s.thumb, alt: "" }),
