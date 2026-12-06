@@ -15,11 +15,13 @@ from pathlib import Path
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("images", nargs="+")
-    ap.add_argument("--weights", default="runs/segment/pieces_v1/weights/last.pt")
+    ap.add_argument("--weights", default="runs/segment/pieces/weights/best.pt")
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--device", default="cpu")      # le GPU est occupé par l'entraînement
     a = ap.parse_args()
+    if not Path(a.weights).exists():
+        raise FileNotFoundError(f"poids introuvables : {a.weights}")
     from ultralytics import YOLO
     model = YOLO(a.weights)
     names = model.names

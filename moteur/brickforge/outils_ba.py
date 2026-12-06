@@ -11,6 +11,8 @@
 Repères, comme dans l'Atelier : x et z en tenons, au centre de l'empreinte (une pièce de largeur impaire a ses tenons
 sur les entiers, une de largeur paire sur les demi-entiers), k en plates depuis la table (une brique = 3 plates). Avant = vers le spectateur (−z), droite = +x.
 Rien n'est imposé : attach() de BrickAgent reste le moyen le plus sûr d'accrocher une pièce à une autre.
+
+Bibliothèque, sans commande : importée depuis le code BrickAgent (exemple ci-dessus).
 """
 
 import json
@@ -40,13 +42,15 @@ def _boite(piece: str, rot: float):
     pose = spin(UP, rot) if rot else ID
     a.add(piece, pose=pose)
     (x0, y0, z0), (x1, y1, z1) = measure(a)  # y1 : le dessous de la pièce (en LDraw, y pointe vers le bas)
-    points = _verticaux(piece, "hole") or _verticaux(piece, "stud")
+    holes = _verticaux(piece, "hole")
+    points = holes or _verticaux(piece, "stud")
     if not points:
         return (x0 + x1) / 2, (z0 + z1) / 2, y1
     r = pose.rot
     xs = [r[0] * p[0] + r[1] * p[1] + r[2] * p[2] for p in points]
     zs = [r[6] * p[0] + r[7] * p[1] + r[8] * p[2] for p in points]
-    return (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, y1
+    dessous = max(r[3] * p[0] + r[4] * p[1] + r[5] * p[2] for p in holes) if holes else y1
+    return (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, dessous
 
 
 def pose_grille(piece: str, x: float, z: float, k: float, rot: float = 0):
@@ -78,7 +82,8 @@ def verifier(A: Assembly, nom: str, **options):
     try:
         resultat = check(A, **options)
     except ValueError as e:
-        montrer(A, nom, {int(i) for i in re.findall(r"#(\d+) ", str(e))})
+        msg = re.sub(r"(?:set by|resting on)\s+#\d+", "", str(e))
+        montrer(A, nom, {int(i) for i in re.findall(r"#(\d+)\b", msg)})
         raise
     montrer(A, nom)
     return resultat

@@ -10,6 +10,8 @@ Pour une pièce et une orientation (rotation de 0/90/180/270° autour de la vert
 
 Les tenons viennent des sous-pièces de la bibliothèque LDraw (stud.dat, stud2.dat…) ; les cavités et le
 volume, de la géométrie (lancer de rayons verticaux).
+
+    python -m brickforge.connect [3024 3001 ...]   # affiche motif et points d'accroche des pièces
 """
 
 from __future__ import annotations
@@ -52,7 +54,9 @@ def male_studs_local(part: str) -> list[tuple[np.ndarray, np.ndarray]]:
             base = sub.split("/")[-1]
             if base in MALE_STUDS:
                 d = M2 @ np.array([0.0, -1.0, 0.0])
-                out.append((t2, d / np.linalg.norm(d)))
+                nd = float(np.linalg.norm(d))
+                if nd > 1e-9:
+                    out.append((t2, d / nd))
             elif not base.startswith("stud"):
                 walk(sub, M2, t2, depth + 1)
 
@@ -70,6 +74,8 @@ def _vertical_hits(tris: np.ndarray, pts: np.ndarray):
     d00 = (v0 * v0).sum(1); d01 = (v0 * v1).sum(1); d11 = (v1 * v1).sum(1)
     den = d00 * d11 - d01 * d01
     ok = np.abs(den) > 1e-9
+    if not ok.any():
+        return ymin, ymax
     a, v0, v1, d00, d01, d11, den = a[ok], v0[ok], v1[ok], d00[ok], d01[ok], d11[ok], den[ok]
     ya, yb, yc = tris[ok, 0, 1], tris[ok, 1, 1], tris[ok, 2, 1]
     for start in range(0, len(pts), 256):

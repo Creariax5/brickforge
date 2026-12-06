@@ -18,10 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import time
 from datetime import datetime
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import cv2
@@ -216,7 +214,7 @@ def main():
     b.run(a.max)
     b.colorize()
     odir = ROOT / "imgs" / out
-    odir.mkdir(exist_ok=True)
+    odir.mkdir(parents=True, exist_ok=True)
     for f in (ROOT / "imgs" / a.subject).glob("*"):
         if f.suffix.lower() in (".jpeg", ".jpg", ".png") and not (odir / f.name).exists():
             (odir / f.name).symlink_to(f.resolve())

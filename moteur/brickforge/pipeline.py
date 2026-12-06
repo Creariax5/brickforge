@@ -15,7 +15,6 @@ from collections import Counter
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 from . import render
 from .bricks import build_pieces
@@ -34,7 +33,7 @@ def run(folder: Path, out: Path, profil_tete: str = "droite") -> dict:
     model = reconstruct(views, profil_tete=profil_tete)
     placed = build_pieces(model.color)
 
-    name = folder.name
+    name = folder.resolve().name
     out.mkdir(parents=True, exist_ok=True)
     write_ldr(placed, out / f"{name}.ldr", title=f"Brick Forge - {name}")
     bom = write_bom(placed, out / f"{name}_bom.csv")

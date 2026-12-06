@@ -49,19 +49,34 @@ def _params(line: str) -> dict:
 
 
 def _grid(spec: str):
-    """« C 3 1 10 0 » / « C 6 C 6 20 20 » → décalages (dx, dz) dans le plan XZ local du point d'accroche."""
+    """« C 3 1 10 0 » (2D : nx, nz, sx, sz) ou « 1 C 2 C 3 0 48 31 » (3D : nx, ny, nz, sx, sy, sz) → (dx, dy, dz)."""
     t = spec.split()
-    cx = t[0].upper() == "C"
-    if cx:
-        t = t[1:]
-    nx = int(t[0]); t = t[1:]
-    cz = t[0].upper() == "C"
-    if cz:
-        t = t[1:]
-    nz = int(t[0]); sx, sz = float(t[1]), float(t[2])
-    xs = [(i - (nx - 1) / 2) * sx if cx else i * sx for i in range(nx)]
+    non_c = sum(1 for tok in t if tok.upper() != "C")
+    is_3d = non_c >= 6
+    i = 0
+
+    def take_count():
+        nonlocal i
+        centered = i < len(t) and t[i].upper() == "C"
+        if centered:
+            i += 1
+        n = int(t[i])
+        i += 1
+        return centered, n
+
+    cx, nx = take_count()
+    if is_3d:
+        cy, ny = take_count()
+        cz, nz = take_count()
+        sx, sy, sz = float(t[i]), float(t[i + 1]), float(t[i + 2])
+    else:
+        cy, ny, sy = False, 1, 0.0
+        cz, nz = take_count()
+        sx, sz = float(t[i]), float(t[i + 1])
+    xs = [(k - (nx - 1) / 2) * sx if cx else k * sx for k in range(nx)]
+    ys = [(k - (ny - 1) / 2) * sy if cy else k * sy for k in range(ny)]
     zs = [(k - (nz - 1) / 2) * sz if cz else k * sz for k in range(nz)]
-    return [(x, z) for x in xs for z in zs]
+    return [(x, y, z) for x in xs for y in ys for z in zs]
 
 
 def _secs_len(secs: str) -> tuple[float, float]:
@@ -88,10 +103,13 @@ def _snap_entries(p: dict, kind: str):
         L, r = _secs_len(p.get("secs", "R 6 4"))
         gender = p.get("gender", "M").upper()[:1]
     slide = p.get("slide", "false").lower() == "true" or kind == "clp"
-    offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0)]
+    offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0, 0.0)]
     axis = ori[:, 1]
-    for dx, dz in offs:
-        yield {"pos": pos + ori @ np.array([dx, 0.0, dz]), "axis": axis, "g": gender, "len": L, "r": r,
+    norm_a = float(np.linalg.norm(axis))
+    if norm_a > 1e-9:
+        axis = axis / norm_a
+    for dx, dy, dz in offs:
+        yield {"pos": pos + ori @ np.array([dx, dy, dz]), "axis": axis, "g": gender, "len": L, "r": r,
                "slide": slide, "id": p.get("id", ""), "kind": kind, "center": p.get("center", "false").lower() == "true"}
 
 
@@ -118,11 +136,12 @@ def local_snaps(name: str, depth: int = 0) -> tuple:
             elif "SNAP_INCL" in line and depth < 10 and "ref" in p:
                 pos = np.array([float(v) for v in p.get("pos", "0 0 0").split()])
                 ori = np.array([float(v) for v in p.get("ori", "1 0 0 0 1 0 0 0 1").split()]).reshape(3, 3)
-                offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0)]
-                for dx, dz in offs:
-                    o = pos + ori @ np.array([dx, 0.0, dz])
+                offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0, 0.0)]
+                for dx, dy, dz in offs:
+                    o = pos + ori @ np.array([dx, dy, dz])
                     for s in local_snaps(p["ref"], depth + 1):
-                        own.append({**s, "pos": ori @ s["pos"] + o, "axis": ori @ s["axis"]})
+                        a = ori @ s["axis"]
+                        own.append({**s, "pos": ori @ s["pos"] + o, "axis": a / (np.linalg.norm(a) or 1)})
     kids = []
     path = _find(name)
     if path is not None and depth < 10:
@@ -135,13 +154,15 @@ def local_snaps(name: str, depth: int = 0) -> tuple:
             sub = " ".join(tok[14:]).replace("\\", "/").lower().split("/")[-1]
             if TUBE_RX.match(sub):
                 # tube sous une plaque / brique : un tenon (décalé d'un demi-tenon, plaque « jumper ») s'y loge.
-                # LDCad l'a désactivé (stud4.dat) ; on crée la femelle au bout du tube côté dessous (y max du repère courant).
+                # LDCad l'a désactivé (stud4.dat) ; on crée la femelle au bout du tube (repère local transformé par m, v).
                 t = part_triangles(sub).reshape(-1, 3)
                 if len(t):
-                    w = t @ m.T + v
-                    ymax, ymin = w[:, 1].max(), w[:, 1].min()
-                    kids.append({"pos": np.array([v[0], ymax, v[2]]), "axis": np.array([0.0, 1.0, 0.0]), "g": "F",
-                                 "len": min(4.0, ymax - ymin), "r": 6.0, "slide": False, "id": "tube", "kind": "cyl", "center": False})
+                    ymax, ymin = float(t[:, 1].max()), float(t[:, 1].min())
+                    a = m @ np.array([0.0, 1.0, 0.0])
+                    na = float(np.linalg.norm(a))
+                    kids.append({"pos": m @ np.array([0.0, ymax, 0.0]) + v, "axis": a / (na or 1.0), "g": "F",
+                                 "len": min(4.0, (ymax - ymin) * (na or 1.0)), "r": 6.0, "slide": False, "id": "tube",
+                                 "kind": "cyl", "center": False})
                 continue
             for s in local_snaps(" ".join(tok[14:]), depth + 1):
                 if "*" in clear or (s["id"] and s["id"] in clear):
@@ -245,6 +266,8 @@ def _penetration(pa, pb):
     va = np.argwhere(ga)[::2] + loa + 0.5                         # un voxel sur deux suffit
     Ma, oa = np.array(pa["m"][3:]).reshape(3, 3), np.array(pa["m"][:3])
     Mb, ob = np.array(pb["m"][3:]).reshape(3, 3), np.array(pb["m"][:3])
+    if abs(float(np.linalg.det(Mb))) < 1e-9:
+        return 0
     w = va @ Ma.T + oa
     lb = (w - ob) @ np.linalg.inv(Mb).T                           # dans le repère de B
     ix = np.floor(lb - lob).astype(int)
@@ -338,15 +361,14 @@ def check(placed):
         par[find(a)] = find(b)
     # socle : la pièce la plus basse (y LDraw max) et la plus large
     cand = [i for i in range(n) if boxes[i] is not None]
-    ground = max(cand, key=lambda i: (round(boxes[i][1][1]), (boxes[i][1] - boxes[i][0])[[0, 2]].prod()))
-    g = find(ground)
-    floating = [i for i in cand if find(i) != g]
+    ground = max(cand, key=lambda i: (round(boxes[i][1][1]), (boxes[i][1] - boxes[i][0])[[0, 2]].prod()), default=None)
+    floating = [] if ground is None else [i for i in cand if find(i) != find(ground)]  # modèle vide : pas de socle
     no_snap = sorted({placed[i]["part"] for i in range(n) if not any(w[0] == i for w in ws)})
     coll = collisions(placed, boxes, frozenset(edges))
     return {"parts": n, "connections": len(edges), "ground": ground,
             "floating": floating, "floating_parts": [placed[i]["part"] for i in floating],
             "collisions": coll, "no_snap": no_snap,
-            "ok": not floating and not coll}
+            "ok": bool(cand) and not floating and not coll}  # modèle vide ou sans géométrie : pas réussi
 
 
 # ---------------------------------------------------------------- calibrage
@@ -371,7 +393,7 @@ def calibrate():
     ok = sum(r["ok"] for r in res)
     nfl = sum(len(r["floating"]) for r in res)
     npt = sum(r["parts"] for r in res)
-    print(f"\n{ok}/{len(res)} figurines officielles sans défaut ; pièces qui volent : {nfl}/{npt} ({nfl / npt:.1%}), "
+    print(f"\n{ok}/{len(res)} figurines officielles sans défaut ; pièces qui volent : {nfl}/{npt} ({nfl / max(npt, 1):.1%}), "
           f"figurines avec collision : {sum(bool(r['collisions']) for r in res)}")
     print("pièces signalées « volent » :", [(p, title(p)[:30], n) for p, n in fl.most_common(15)])
     print("collisions :", [(a, b, n) for (a, b), n in co.most_common(12)])
@@ -382,6 +404,8 @@ if __name__ == "__main__":
     if "--brickheadz" in sys.argv:
         calibrate()
     else:
+        if len(sys.argv) < 2:
+            raise SystemExit("Usage: python -m brickforge.buildcheck <fichier.mpd> | --brickheadz")
         from brickforge import omr
         main, files = omr.parse_mpd(Path(sys.argv[1]))
         parts = omr.flatten(main, files)

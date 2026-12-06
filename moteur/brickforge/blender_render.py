@@ -1,6 +1,6 @@
 """Rendu photoréaliste d'un modèle avec Blender Cycles (exécuté DANS Blender).
 
-    blender -b --factory-startup -P brickforge/blender_render.py -- job.json
+    blender -b --factory-startup -P moteur/brickforge/blender_render.py -- job.json
 
 job.json :
     {"parts": [{"part": "3001", "color": 4, "m": [x,y,z, a..i]}, ...],    (repère LDraw)
@@ -21,15 +21,19 @@ import math
 import re
 import sys
 from pathlib import Path
-from brickforge.racine import RACINE
+
+# Exception à brickforge.racine : le Python de Blender (--factory-startup) ne voit ni le venv ni moteur/,
+# donc on calcule la racine ici et on ajoute moteur/ au chemin avant d'importer le paquet.
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "moteur"))
+from brickforge.racine import RACINE  # noqa: E402
 
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-ROOT = RACINE
-sys.path.insert(0, str(ROOT))
+ROOT = RACINE                                      # tient compte de BRICKFORGE_RACINE (machine de calcul)
 from brickforge.ldlib import part_triangles  # noqa: E402
 
 job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text())
@@ -132,6 +136,7 @@ def part_mesh(part):
     dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
     bpy.data.objects.remove(ob)
+    bpy.data.meshes.remove(me)
     me2.polygons.foreach_set("use_smooth", [True] * len(me2.polygons))
     me2.set_sharp_from_angle(angle=math.radians(35))
     _meshes[part] = me2
@@ -167,6 +172,8 @@ if job.get("glb"):
 
 # boîte englobante du modèle (repère Blender)
 pts = [ob.matrix_world @ Vector(cn) for ob in col.objects for cn in ob.bound_box]
+if not pts:
+    raise RuntimeError("aucune pièce géométrique dans la scène à rendre")
 lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
 hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
 ctr, size = (lo + hi) / 2, max((hi - lo).length, 1.0)
@@ -200,7 +207,11 @@ def area(name, energy, size_, loc_dir, color=(1, 1, 1)):
     ld.color = color
     lo_ = bpy.data.objects.new(name, ld)
     view = (cpos - ctgt).normalized()
-    side = view.cross(Vector((0, 0, 1))).normalized()
+    side = view.cross(Vector((0, 0, 1)))
+    if side.length < 1e-4:
+        side = Vector((1, 0, 0))
+    else:
+        side.normalize()
     pos = ctgt + (view * loc_dir[0] + side * loc_dir[1] + Vector((0, 0, 1)) * loc_dir[2]).normalized() * size * 2.2
     lo_.location = pos
     lo_.rotation_euler = (ctgt - pos).to_track_quat("-Z", "Y").to_euler()

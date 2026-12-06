@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -22,12 +21,26 @@ import numpy as np
 from brickforge import fill as F
 from brickforge import fill_learn as L
 from brickforge.buildcheck import check, part_snaps
+from brickforge.racine import RACINE
 
 OUT = F.OUT / "retrieve_edit.json"
 
 
 def _figs():
     return json.loads((F.OUT / "figures.json").read_text())
+
+
+def _shift_vox(X, dx, dz):
+    """Décale X de (dx, 0, dz) en remplissant les bords de zéros (sans rebouclage)."""
+    out = np.zeros_like(X)
+    nx, _, nz = X.shape
+    sx0, sx1 = max(0, -dx), min(nx, nx - dx)
+    dx0, dx1 = max(0, dx), min(nx, nx + dx)
+    sz0, sz1 = max(0, -dz), min(nz, nz - dz)
+    dz0, dz1 = max(0, dz), min(nz, nz + dz)
+    if sx0 < sx1 and sz0 < sz1:
+        out[dx0:dx1, :, dz0:dz1] = X[sx0:sx1, :, sz0:sz1]
+    return out
 
 
 def nearest(T, names, Ts, exclude_set=None, k=1, shifts=2):
@@ -41,7 +54,7 @@ def nearest(T, names, Ts, exclude_set=None, k=1, shifts=2):
         for dx in range(-shifts, shifts + 1):
             for dz in range(-shifts, shifts + 1):
                 if dx or dz:
-                    v = L.iou(T, np.roll(X, (dx, dz), (0, 2)))
+                    v = L.iou(T, _shift_vox(X, dx, dz))
                     if v > best[0]:
                         best = (v, dx, dz)
         sc.append((best[0], n, best[1], best[2]))
@@ -59,34 +72,41 @@ def piece_cells(placed):
 
 
 def remove_outside(T, placed, cells, base_float):
-    """Enlève les pièces surtout hors de la cible, une à une (les pires d'abord), sans créer de pièce qui vole."""
+    """Enlève les pièces surtout hors de la cible, une à une (les pires d'abord), jusqu'au point fixe, sans créer de pièce qui vole."""
     keep = list(range(len(placed)))
-    order = sorted(keep, key=lambda i: -((cells[i] & ~T).sum() - (cells[i] & T).sum()))
+    cands = sorted(keep, key=lambda i: -((cells[i] & ~T).sum() - (cells[i] & T).sum()))
+    cands = [i for i in cands if int((cells[i] & ~T).sum()) > int((cells[i] & T).sum())]
     removed = []
-    for i in order:
-        out, inn = int((cells[i] & ~T).sum()), int((cells[i] & T).sum())
-        if out <= inn:
-            break
-        trial = [j for j in keep if j != i]
-        if len(check([placed[j] for j in trial])["floating"]) > base_float:
-            continue
-        keep = trial
-        removed.append(i)
+    changed = True
+    while changed:
+        changed = False
+        for i in list(cands):
+            if i not in keep:
+                continue
+            trial = [j for j in keep if j != i]
+            if len(check([placed[j] for j in trial])["floating"]) > base_float:
+                continue
+            keep = trial
+            removed.append(i)
+            cands.remove(i)
+            changed = True
     return keep, removed
 
 
 def seed_state(T, placed, occ):
     """État de l'optimiseur démarré sur une figurine existante : cases occupées et tenons libres du dessus."""
+    from scipy.spatial import cKDTree
+    from brickforge.buildcheck import POS_TOL
     st = F._new_state(T)
     st["occ"] = occ.copy()
-    fem = set()
+    fem_pts = []
     for p in placed:
         R = np.array(p["m"][3:]).reshape(3, 3)
         o = np.array(p["m"][:3])
         for s in part_snaps(p["part"]):
             if s["g"] == "F" and abs((R @ s["axis"])[1]) > 0.9:
-                q = R @ s["pos"] + o
-                fem.add((round(q[0]), round(q[1]), round(q[2])))
+                fem_pts.append(R @ s["pos"] + o)
+    fem_tree = cKDTree(np.array(fem_pts)) if fem_pts else None
     for p in placed:
         R = np.array(p["m"][3:]).reshape(3, 3)
         o = np.array(p["m"][:3])
@@ -95,7 +115,7 @@ def seed_state(T, placed, occ):
             if s["g"] != "M" or a[1] < 0.9:                       # tenon vers le haut (axe +y ⇒ dépasse vers −y)
                 continue
             q = R @ s["pos"] + o
-            if (round(q[0]), round(q[1]), round(q[2])) in fem:
+            if fem_tree is not None and fem_tree.query(q)[0] <= POS_TOL:
                 continue
             px, pz, j = q[0] / F.CX + F.C0, q[2] / F.CX + F.C0, -q[1] / F.CY
             if abs(px - round(px)) > 0.15 or abs(pz - round(pz)) > 0.15 or abs(j - round(j)) > 0.15:
@@ -148,6 +168,8 @@ def _one(name, k=3):
     names, Ts, figs = _G["names"], _G["Ts"], _G["figs"]
     T = Ts[names.index(name)]
     near = nearest(T, names, Ts, exclude_set=name.split(":")[0], k=k)
+    if not near:
+        raise ValueError(f"aucune figurine candidate trouvée pour {name}")
     best = None
     for s0, nb, dx, dz in near:
         base = shifted(figs[nb]["placed"], dx, dz)
@@ -172,24 +194,13 @@ def main(workers=12, sample=False):
                   f"(−{r['n_removed']} +{r['n_added']} pièces, volent {r['floating']} [avant {r['base_floating']}], collisions {r['collisions']})", flush=True)
             if len(res) % 10 == 0 or len(res) == len(names):
                 OUT.write_text(json.dumps({"results": res, "seconds": round(time.time() - t0)}))
-    a = np.array([r["first_score"] for r in res])
-    b = np.array([r["score"] for r in res])
-    print(f"moyenne : plus proche {a.mean():.3f} → retouchée {b.mean():.3f} · ≥ 90 % : {(a >= .9).sum()} → {(b >= .9).sum()} · ≥ 95 % : {(a >= .95).sum()} → {(b >= .95).sum()}")
+    if res:
+        a = np.array([r["first_score"] for r in res])
+        b = np.array([r["score"] for r in res])
+        print(f"moyenne : plus proche {a.mean():.3f} → retouchée {b.mean():.3f} · ≥ 90 % : {(a >= .9).sum()} → {(b >= .9).sum()} · ≥ 95 % : {(a >= .95).sum()} → {(b >= .95).sum()}")
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "echantillon":
-        OUT = F.OUT / "retrieve_edit_sample.json"
-        main(sample=True)
-    elif len(sys.argv) > 1:
-        _init()
-        r = _one(sys.argv[1])
-        print({k: v for k, v in r.items() if k not in ("placed", "removed", "base")})
-    else:
-        main()
-
-
-def export_viewer(paths=("retrieve_edit_sample.json", "retrieve_edit_part1.json"), out="research/assets/15-compare.json", first="40377-1:0"):
+def export_viewer(paths=("retrieve_edit_sample.json", "retrieve_edit_part1.json"), out=RACINE / "research" / "assets" / "15-compare.json", first="40377-1:0"):
     """Données de la vue 3D de la note 15 : vraie LEGO visée / plus proche (pièces enlevées en fantôme) / retouchée."""
     figs = {f"{f['num']}:{f['fig']}": f for f in _figs()}
     seen, ex = set(), []
@@ -214,5 +225,19 @@ def export_viewer(paths=("retrieve_edit_sample.json", "retrieve_edit_part1.json"
                            {"title": "Retouchée", "sub": f"−{r['n_removed']} / +{r['n_added']} pièces (en orange) · volent {r['floating']} · collisions {r['collisions']}",
                             "score": r["score"], "placed": slim(r["placed"])}]})
     ex.sort(key=lambda e: (e["name"] != first, -e["score"]))
-    Path(out).write_text(json.dumps({"examples": ex}))
+    out_p = Path(out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps({"examples": ex}))
     return len(ex)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "echantillon":
+        OUT = F.OUT / "retrieve_edit_sample.json"
+        main(sample=True)
+    elif len(sys.argv) > 1:
+        _init()
+        r = _one(sys.argv[1])
+        print({k: v for k, v in r.items() if k not in ("placed", "removed", "base")})
+    else:
+        main()

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html as html_mod
 import json
 from collections import Counter
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 from . import colors
 from .bricks import build_pieces
@@ -25,9 +25,13 @@ TEMPLATE = Path(__file__).with_name("viewer_template.html")
 
 def _thumb(path: Path, width: int = 520) -> str:
     img = cv2.imread(str(path))
+    if img is None:
+        raise FileNotFoundError(f"image illisible : {path}")
     s = width / img.shape[1]
     img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 78])
+    if not ok:
+        raise RuntimeError(f"encodage JPEG échoué : {path}")
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
@@ -77,9 +81,10 @@ def build(folder: Path, out: Path, profil_tete: str = "droite") -> Path:
         "nRefs": len({(p.part, p.color) for p in placed}),
         "views": srcs,
     }
-    title = data["subject"].capitalize() + " en briques"
+    title = html_mod.escape(data["subject"].capitalize() + " en briques")
+    payload = json.dumps(data, separators=(",", ":"), default=int).replace("</", "<\\/")
     html = (TEMPLATE.read_text().replace("__TITLE__", title)
-            .replace("/*__DATA__*/null", json.dumps(data, separators=(",", ":"), default=int)))
+            .replace("/*__DATA__*/null", payload))
     out.mkdir(parents=True, exist_ok=True)
     dest = out / f"{folder.name}.html"
     dest.write_text(html)

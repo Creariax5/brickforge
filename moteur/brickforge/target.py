@@ -6,6 +6,8 @@ target[i, j, k] = part des points gardés (0..1).
 
 Repère : LDraw (X, Z en LDU, Y vers le bas). Case (i, j, k) : x ∈ [x0 + 20i, +20], z ∈ [z0 + 20j, +20],
 y ∈ [-8(k+1), -8k] (k = 0 au sol).
+
+    python -m brickforge.target lego_tortue   # sculpte la forme cible d'un sujet et affiche ses couches
 """
 
 from __future__ import annotations
@@ -53,6 +55,8 @@ def carve(subject: str, ref_assembly: Path | None = None, margin: int = 3, dilat
     I = int(np.ceil((hi[0] - x0) / 20)) + margin
     J = int(np.ceil((hi[2] - z0) / 20)) + margin
     K = int(np.ceil(hi[1] / 8)) + margin
+    if I <= 0 or J <= 0 or K <= 0:
+        raise ValueError(f"grille cible invalide ({I}, {J}, {K})")
     views = {}
     for name in cams:
         m = cv2.imread(str(cdir / f"{name}_mask.png"), 0)
@@ -63,6 +67,8 @@ def carve(subject: str, ref_assembly: Path | None = None, margin: int = 3, dilat
         if dilate_px:
             mk = cv2.dilate(mk.astype(np.uint8), np.ones((2 * dilate_px + 1,) * 2, np.uint8)) > 0
         views[name] = (ph, mk)
+    if not views:
+        raise RuntimeError(f"aucune vue lisible dans {cdir}")
     # points d'échantillonnage
     subh = np.array([1, 3, 5]) / 6          # 3 x 3 x 2 points par case
     subv = np.array([0.25, 0.75])

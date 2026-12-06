@@ -10,6 +10,8 @@ peut ensuite remplacer.
 
 Format (assemblage.json) : {"parts": [{"id", "part", "color", "m": [x y z a b c d e f g h i], "src", "status"}]}
 où m est la transformation LDraw (LDU, Y vers le bas), comme une ligne de type 1.
+
+    python -m brickforge.assemble imgs/<sujet> <dossier du run>   # assemblage depuis <run>/pieces.json
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ import numpy as np
 from . import identify as idf
 from .bricks import build_pieces
 from .ldlib import part_mesh
-from .ldraw import ldraw_line
 from .views import load_subject
 from .voxels import reconstruct
 
@@ -91,19 +92,19 @@ def build_assembly(subject_dir: Path, pieces: list[dict]) -> dict:
             continue
 
         # Orientation
-        d_th = math.radians(pc.get("angle_deg", 0.0)) - g.th
-        d_th = (d_th + math.pi / 4) % (math.pi / 2) - math.pi / 4      # écart à la grille principale
+        raw_dth = math.radians(pc.get("angle_deg", 0.0)) - g.th
+        d_th = (raw_dth + math.pi / 4) % (math.pi / 2) - math.pi / 4      # écart à la grille principale
         if pc.get("slope_dir"):
             dx_img, dy_img = pc["slope_dir"]
             dx, dz = dx_img * c0 + dy_img * s0, -dx_img * s0 + dy_img * c0   # image -> monde (X, Z)
             phi = math.atan2(-dx, -dz)                                       # géométrie canonique : descend vers -Z
             snap = round(phi / (math.pi / 2)) * (math.pi / 2)
-            if abs(phi - snap - d_th) < math.radians(12) or abs(d_th) < math.radians(5):
-                phi = snap + d_th
+            if abs(phi - snap + d_th) < math.radians(12) or abs(d_th) < math.radians(5):
+                phi = snap - d_th
         else:
             fu, fv = pc.get("footprint", (1, 1))
             long_x = (hx - lx) >= (hz - lz)
-            phi = d_th + (0.0 if (fu >= fv) == long_x else math.pi / 2)
+            phi = -raw_dth + (0.0 if (fu >= fv) == long_x else math.pi / 2)
         rot = _rot_y(phi)
 
         # Position : centre de la boîte englobante sur le centre du segment ; dessus sur le volume
@@ -115,7 +116,8 @@ def build_assembly(subject_dir: Path, pieces: list[dict]) -> dict:
         y_top = -top_layers * PLATE
         pos = target - _apply(rot, local_c)
         pos[1] = y_top - mesh["body_top"]
-        parts.append({"id": f"p{n + 1}", "part": part, "color": int(pc.get("color") or 71),
+        col_val = 71 if pc.get("color") is None else int(pc["color"])
+        parts.append({"id": f"p{n + 1}", "part": part, "color": col_val,
                       "m": [round(float(x), 2) for x in pos] + [round(x, 6) for x in rot],
                       "src": "détection", "status": status, "det": n})
 

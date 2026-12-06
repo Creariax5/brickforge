@@ -1,4 +1,7 @@
-"""Export LDraw (.ldr) et nomenclature (BOM)."""
+"""Export LDraw (.ldr) et nomenclature (BOM).
+
+Bibliothèque, sans commande : importée par pipeline.
+"""
 
 from __future__ import annotations
 

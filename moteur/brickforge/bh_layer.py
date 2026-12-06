@@ -15,6 +15,7 @@ Construction, de bas en haut :
 
     python -m brickforge.bh_layer                 # évaluation sur les 101 figurines + image de la note
     python -m brickforge.bh_layer 40377-1 0       # construit Donald, l'exporte en sujet de l'app
+    python -m brickforge.bh_layer --galerie [--force]   # galerie + note 10 (--force pour écraser la note)
 """
 
 import json
@@ -45,8 +46,10 @@ IDENT = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 @lru_cache(maxsize=None)
 def footprint(part):
     t = part_triangles(part).reshape(-1, 3)
+    if not len(t):
+        raise ValueError(f"géométrie introuvable pour la pièce {part}")
     sx, sz = (t[:, 0].max() - t[:, 0].min()) / CW, (t[:, 2].max() - t[:, 2].min()) / CW
-    return int(round(sx)), int(round(sz))
+    return max(1, int(round(sx))), max(1, int(round(sz)))
 
 
 def shapes():
@@ -307,6 +310,8 @@ def evaluate(limit=None):
         if imgs:
             v = fiche["views"]
             tiles.append([(front_rgb(v["front"]), side_rgb(v["left"]))] + imgs)
+    if not rows:
+        return
     med = lambda k, q: float(np.median([r[k][q] for r in rows]))
     summ = {k: {"sans_defaut": sum(r[k]["floating"] == 0 and r[k]["collisions"] == 0 for r in rows),
                 "volent_total": sum(r[k]["floating"] for r in rows),
@@ -350,11 +355,20 @@ def build_one(num, fig):
               shape_metrics(f["placed"], pl, fiche))
 
 
-def galerie():
-    """Une image par figurine (officiel / couches 3D / couches fiche, face et profil) + la note du cahier."""
+def galerie(force=False):
+    """Une image par figurine (officiel / couches 3D / couches fiche, face et profil) + la note du cahier.
+
+    La note existe déjà : on ne l'écrase pas sans --force (elle a pu être retouchée à la main)."""
     import cv2
+    note = ASSETS.parent / "notes" / "10-galerie-couches.md"
+    if note.exists() and not force:
+        sys.exit(f"{note} existe déjà : relancer avec --galerie --force pour la régénérer")
     figures = json.loads((OUT / "figures.json").read_text())
-    ev = {r["key"]: r for r in json.loads((OUT / "layer_eval.json").read_text())["rows"]}
+    le = json.loads((OUT / "layer_eval.json").read_text())
+    ev = {r["key"]: r for r in le["rows"]}
+    s3, sf, n = le["summary"]["3d"], le["summary"]["fiche"], len(le["rows"])
+    virg = lambda x: f"{x:.2f}".replace(".", ",")
+    toutes = s3["sans_defaut"] == n and sf["sans_defaut"] == n
     real = RealCombos()
     gd = ASSETS / "10-galerie"
     gd.mkdir(exist_ok=True)
@@ -381,10 +395,11 @@ def galerie():
         rows.append((f, name, r))
         print(name, flush=True)
     (OUT / "layer_builds.json").write_text(json.dumps(saved))
-    lines = ["---", "title: Galerie : les 101 figurines construites couche par couche", "date: 2026-11-26", "status: en cours",
-             "summary: Chaque BrickHeadz officielle à côté de ses deux constructions couche par couche (depuis le volume 3D du vrai modèle, et depuis la fiche de 5 vues). Toutes sont montables d'après le moteur de constructibilité.",
+    lines = ["---", f"title: Galerie : les {n} figurines construites couche par couche", "date: 2026-11-26",
+             "authors: Florian DEMARTINI, Claude (Anthropic)", "status: en cours",
+             "summary: Chaque BrickHeadz officielle à côté de ses deux constructions couche par couche (depuis le volume 3D du vrai modèle, et depuis la fiche de 5 vues). " + ("Toutes sont montables d'après le moteur de constructibilité." if toutes else f"Montables d'après le moteur de constructibilité : {s3['sans_defaut']} / {n} (cible 3D), {sf['sans_defaut']} / {n} (cible fiche)."),
              "tags: brickheadz, galerie, construction", "live: galerie-bh", "cover: /research/assets/10-galerie/40377-1_0.png",
-             "metrics: 101 figurines ; 101 / 101 montables ; volume 3D 0,77 (cible 3D) et 0,71 (cible fiche)", "---", "",
+             f"metrics: {n} figurines ; {min(s3['sans_defaut'], sf['sans_defaut'])} / {n} montables ; volume 3D {virg(s3['iou3d'])} (cible 3D) et {virg(sf['iou3d'])} (cible fiche)", "---", "",
              "Méthode et chiffres : note **09 · Focus BrickHeadz**, section « Étape 4 ». Ici, uniquement les images.", "",
              "**En 3D** : clique sur une image (ou choisis dans la liste) pour voir les trois modèles côte à côte ; ils tournent ensemble.", "",
              "Dans chaque image, de gauche à droite : **officiel** (face, profil) · **couches, cible 3D** (face, profil) · **couches, cible fiche** (face, profil).", "",
@@ -394,13 +409,19 @@ def galerie():
         lines += [f"### {f['set']}" + (f" ({f['fig'] + 1}/{f['nfigs']})" if f.get("nfigs", 1) > 1 else "") + f" · {f['num']} · {f['year']}", "",
                   f"Pièces : {len(f['placed'])} → {a.get('parts', '?')} → {b.get('parts', '?')} · volume {a.get('iou3d', '?')} · face {round(100 * a.get('front_acc', 0))} %", "",
                   f"![{f['set']}](/research/assets/10-galerie/{name}.png)", ""]
-    (ASSETS.parent / "notes" / "10-galerie-couches.md").write_text("\n".join(lines))
+    note.write_text("\n".join(lines))
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--galerie"]:
-        galerie()
-    elif len(sys.argv) == 3:
-        build_one(sys.argv[1], sys.argv[2])
+    import argparse
+    ap = argparse.ArgumentParser(description="Construction BrickHeadz couche par couche")
+    ap.add_argument("args", nargs="*", help="[num fig] ou [limit]")
+    ap.add_argument("--galerie", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ns = ap.parse_args()
+    if ns.galerie:
+        galerie(force=ns.force)
+    elif len(ns.args) == 2:
+        build_one(ns.args[0], ns.args[1])
     else:
-        evaluate(int(sys.argv[1]) if len(sys.argv) == 2 else None)
+        evaluate(int(ns.args[0]) if len(ns.args) == 1 else None)

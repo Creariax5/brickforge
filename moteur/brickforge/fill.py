@@ -47,18 +47,12 @@ EXTRA2 = """25269 4032a 92593 4070 99206 26604 50746 50950 11211 88930 14719 248
 49307 15208 26047 572c 53451 4865b 92280 3176 15470 39739 2429 2430 47458""".split()
 ROTS = [np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]], float), np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float),
         np.array([[-1, 0, 0], [0, 1, 0], [0, 0, -1]], float), np.array([[0, 0, -1], [0, 1, 0], [1, 0, 0]], float)]
-LIB_CACHE = OUT / "fill_lib_v2.npz"
+LIB_CACHE = OUT / "fill_lib_v3.npz"
 
 
 # ---------------------------------------------------------------- catalogue
 
 def candidate_parts():
-    figs = json.loads((OUT / "figures.json").read_text())
-    cnt = Counter()
-    for f in figs:
-        for p, n in f["part_list"]:
-            base = re.sub(r"(p[a-z]*\d.*|pat.*)$", "", p) if re.match(r"^\d+[a-z]?p", p) else p
-            cnt[base] += n
     # v1 : vocabulaire de construction courant ; v2 : + pièces spéciales des BrickHeadz (arrondis, bec, ailes…)
     return list(dict.fromkeys(EXTRA + EXTRA2))
 
@@ -106,6 +100,13 @@ def entry(part, rot):
         fill.append(np.column_stack([np.full(len(ys), pts[i, 0]), ys, np.full(len(ys), pts[i, 2])]))
     pts = np.vstack([pts] + fill) if fill else pts
     w = pts @ R.T
+    if studs:                                                  # exclure les cylindres des tenons (r ≈ 6 LDU, h = 4 LDU) sans raboter le corps au-dessus
+        not_stud = np.ones(len(w), bool)
+        for sx, sh, sz in studs:
+            sy = ymax - sh
+            in_cyl = (w[:, 1] < sy + 0.5) & (w[:, 1] >= sy - 5.5) & (((w[:, 0] - sx) ** 2 + (w[:, 2] - sz) ** 2) <= 6.5 ** 2)
+            not_stud &= ~in_cyl
+        w = w[not_stud]
     cx = np.floor(w[:, 0] / CX).astype(int)
     cz = np.floor(w[:, 2] / CX).astype(int)
     cy = np.floor((ymax - w[:, 1]) / CY).astype(int)
@@ -121,14 +122,11 @@ def entry(part, rot):
     if mask.sum() == 0:
         return None
     ys = np.nonzero(mask.any((0, 2)))[0]
-    mask = mask[:, :ys.max() + 1, :]                           # pas de rangée vide au-dessus
-    if studs:                                                  # les tenons ne font pas partie du volume
-        mask = mask[:, :max(1, max(int(round(h / CY)) for _, h, _ in studs)), :]
+    mask = mask[:, :ys.max() + 1, :]                           # pas de rangée vide au-dessus (les tenons seuls < 50 % d'une case)
     xs = np.nonzero(mask.any((1, 2)))[0]
     zs = np.nonzero(mask.any((0, 1)))[0]
     mask = mask[xs.min():xs.max() + 1, :, zs.min():zs.max() + 1]
     ox, oz = ox + xs.min(), oz + zs.min()
-    hcell = int(round(ymax - t[:, 1].min() if False else 0))  # (non utilisé)
     height = mask.shape[1]
     if height % 2:                                             # hauteur arrondie à la plate
         mask = np.concatenate([mask, np.zeros((mask.shape[0], 1, mask.shape[2]), bool)], 1)
@@ -147,7 +145,7 @@ def entry(part, rot):
                     keep.append((int(np.floor(q[0] / CX)) - ox, int(np.floor((ymax - q[1]) / CY)), int(np.floor(q[2] / CX)) - oz))
     if keep:
         kc = Counter(keep)
-        keep = sorted({k for k, c in kc.items() if c >= 25})      # case couverte à moitié au moins (100 points sur 4×10×10)
+        keep = sorted({k for k, c in kc.items() if c >= 12})      # réserve les cases devant les tenons latéraux (y compris 4070 en retrait)
     return {"part": part, "rot": rot, "mask": mask, "ox": int(ox), "oz": int(oz), "ymax": float(ymax), "keep": keep,
             "fem": [(int(round(x / CX)), int(round(z / CX))) for x, z in fem],
             "studs": [(int(round(x / CX)), int(round(h / CY)), int(round(z / CX))) for x, h, z in studs]}
@@ -170,7 +168,8 @@ def library(limit=None):
                     e = None
                 if e is None:
                     continue
-                sig = (e["mask"].tobytes(), e["mask"].shape, e["ox"], e["oz"], tuple(sorted(e["fem"])))
+                sig = (e["mask"].tobytes(), e["mask"].shape, e["ox"], e["oz"],
+                       tuple(sorted(e["fem"])), tuple(sorted(e["studs"])), tuple(e["keep"]))
                 if sig in seen:                                 # orientation identique (pièce symétrique)
                     continue
                 seen.add(sig)
@@ -251,9 +250,11 @@ def _corr(a, m):
 
 
 def _bounds(T):
+    if not T.any():
+        return (0, 0, 0, 0, 0)
     xi = np.nonzero(T.any((1, 2)))[0]
     zi = np.nonzero(T.any((0, 1)))[0]
-    top = int(np.nonzero(T.any((0, 2)))[0].max()) + 1 if T.any() else 0
+    top = int(np.nonzero(T.any((0, 2)))[0].max()) + 1
     return (max(0, xi.min() - 6), min(N, xi.max() + 7), max(0, zi.min() - 6), min(N, zi.max() + 7), top)
 
 
@@ -489,16 +490,19 @@ def _job(args):
 
 def search_all(targets, lams=(1.0, 2.0, 3.0, 4.0), ratios=(0.5, 0.65), workers=None):
     """Toutes les combinaisons (décalage × λ × ratio) en parallèle ; retourne la meilleure."""
+    import multiprocessing as mp
     import os
-    from multiprocessing import get_context
     jobs, keys = [], []
     for sh, T in targets.items():
         for lam in lams:
             for r in ratios:
                 jobs.append((T, lam, r))
                 keys.append(sh)
+    if not jobs:
+        return None
     library()
-    with get_context("fork").Pool(workers or max(1, min(len(jobs), (os.cpu_count() or 2) - 2))) as pool:
+    ctx = mp.get_context("fork") if "fork" in mp.get_all_start_methods() else mp.get_context()
+    with ctx.Pool(workers or max(1, min(len(jobs), (os.cpu_count() or 2) - 2))) as pool:
         res = pool.map(_job, jobs)
     best = None
     for sh, rr in zip(keys, res):
@@ -591,12 +595,14 @@ def _side_part(part):
     return pts, fem, studs
 
 
-def _cells(wpts):
+def _cells(wpts, strict=False):
     """Points monde (pas de 2 LDU) → cases pleines (≥ 50 % de la case)."""
     ix = np.floor(wpts[:, 0] / CX).astype(int) + C0
     iy = np.floor(-wpts[:, 1] / CY).astype(int)
     iz = np.floor(wpts[:, 2] / CX).astype(int) + C0
     ok = (ix >= 0) & (ix < N) & (iy >= 0) & (iy < NY) & (iz >= 0) & (iz < N)
+    if (strict and not ok.all()) or not ok.any():
+        return np.zeros((0, 3), int)
     key, cnt = np.unique(np.stack([ix[ok], iy[ok], iz[ok]], 1), axis=0, return_counts=True)
     full = key[cnt * 8 >= 0.5 * CX * CY * CX]
     return full
@@ -638,7 +644,8 @@ def snot_swap(T, occ, placed, min_cells=2):
         R = np.array(p["m"][3:]).reshape(3, 3)
         o = np.array(p["m"][:3])
         best = None
-        for flip in (np.eye(3), np.diag([-1.0, 1.0, -1.0])):     # même encombrement : orientation d'origine ou demi-tour
+        flips = ROTS if p["part"] == "3005" else (np.eye(3), np.diag([-1.0, 1.0, -1.0]))
+        for flip in flips:     # même encombrement : 4 quarts de tour pour 1×1, demi-tour pour 1×2 / 1×4
             R2 = R @ flip
             studs = [(R2 @ s["pos"] + o, R2 @ s["axis"]) for s in part_snaps(new) if s["g"] == "M" and abs(s["axis"][1]) < 0.1]
             score = 0
@@ -680,7 +687,7 @@ def side_pass(T, occ, placed, lam=2.0, min_ratio=0.5, rounds=2, on_event=None):
                 for R in Rs:
                     for f in fem:
                         t = pos - R @ f
-                        cells = _cells(pts @ R.T + t)
+                        cells = _cells(pts @ R.T + t, strict=True)
                         if not len(cells):
                             continue
                         ci = tuple(cells.T)
@@ -722,14 +729,14 @@ def min_sil(T, occ):
     return min(s["face"], s["profil"], s["dessus"]) + 0.01 * s["volume"]
 
 
-def solve(T, lam=2.0, ratio=0.6, relax=0.5, snot=True, on_event=None, beta=0.8, beam=0, seed=0):
+def solve(T, lam=2.0, ratio=0.6, relax=0.5, snot=True, on_event=None, beta=0.8, beam=0, seed=0, passes=3):
     """Remplissage complet : vertical (glouton, ou en faisceau si beam > 0) → pose latérale. Critère : la pire des 3 silhouettes."""
     lib = library()
     if beam:
-        states = beam_fill(T, lib, lam, ratio, relax, beta, width=beam, seed=seed)
+        states = beam_fill(T, lib, lam, ratio, relax, beta, width=beam, passes=passes, seed=seed)
     else:
         st = _new_state(T)
-        fill(T, lib, lam, ratio, relax=relax, on_event=on_event, beta=beta, st=st)
+        fill(T, lib, lam, ratio, passes=passes, relax=relax, on_event=on_event, beta=beta, st=st)
         states = [st]
     best = None
     for st in states:
@@ -778,15 +785,6 @@ def solve_shell(T, lam=2.0, ratio=0.5, relax=0.5, s=1, rounds=5, beta=3.0, on_ev
     placed, occ, nside = side_pass(T, occ, placed, lam=lam, rounds=rounds, on_event=on_event)
     return placed, occ, {"core": len(st["pieces"]), "swaps": nsw, "side": nside}
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("src", help="maillage .glb, ou num:fig d'une BrickHeadz officielle")
-    ap.add_argument("--plates", type=float, default=27.0)
-    ap.add_argument("--ref", default=None)
-    ap.add_argument("--out", default=None)
-    ap.add_argument("--yaw", type=int, default=None)
-    a = ap.parse_args()
-    run(a.src, a.plates, a.ref, a.out, a.yaw)
 
 
 def clean_target(T, sym=True):
@@ -812,3 +810,14 @@ def clean_target(T, sym=True):
     st = np.ones((1, 3, 1), bool)                                # pas de fine lamelle verticale isolée
     B = ndimage.binary_opening(B, structure=np.ones((2, 1, 2), bool)) | (B & ndimage.binary_erosion(B, st))
     return ndimage.binary_fill_holes(B)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src", help="maillage .glb, ou num:fig d'une BrickHeadz officielle")
+    ap.add_argument("--plates", type=float, default=27.0)
+    ap.add_argument("--ref", default=None)
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--yaw", type=int, default=None)
+    a = ap.parse_args()
+    run(a.src, a.plates, a.ref, a.out, a.yaw)
