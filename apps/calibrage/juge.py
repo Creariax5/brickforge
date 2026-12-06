@@ -23,22 +23,26 @@ from . import config, db, scoring
 
 def exporter(n, dossier=None, rng=random):
     con = db.connecter()
-    r = scoring.calculer(con)
-    els = r["elements"]
-    dossier = Path(dossier or (config.DOSSIER / "juge"))
-    dossier.mkdir(parents=True, exist_ok=True)
-    out = []
-    for k, ((q, a, b), _) in enumerate(sorted(r["majorite"].items(), key=lambda kv: -kv[1][1])[:n]):
-        if rng.random() < 0.5:
-            a, b = b, a
-        sujet = els[a]["sujet"] or els[b]["sujet"] or ""
-        fa, fb = dossier / f"p{k:04d}-1.png", dossier / f"p{k:04d}-2.png"
-        shutil.copy(config.IMAGES / els[a]["image"], fa)
-        shutil.copy(config.IMAGES / els[b]["image"], fb)
-        out.append({"question": q, "texte": config.QUESTIONS[q]["texte"].format(sujet=sujet),
-                    "a": a, "b": b, "image_a": str(fa), "image_b": str(fb)})
-    con.close()
-    return out
+    try:
+        r = scoring.calculer(con)
+        els = r["elements"]
+        dossier = Path(dossier or (config.DOSSIER / "juge"))
+        dossier.mkdir(parents=True, exist_ok=True)
+        out = []
+        for k, ((q, a, b), _) in enumerate(sorted(r["majorite"].items(), key=lambda kv: -kv[1][1])[:max(0, n)]):
+            if q not in config.QUESTIONS or a not in els or b not in els:
+                continue
+            if rng.random() < 0.5:
+                a, b = b, a
+            sujet = els[a]["sujet"] or els[b]["sujet"] or ""
+            fa, fb = dossier / f"p{k:04d}-1.png", dossier / f"p{k:04d}-2.png"
+            shutil.copy(config.IMAGES / els[a]["image"], fa)
+            shutil.copy(config.IMAGES / els[b]["image"], fb)
+            out.append({"question": q, "texte": config.QUESTIONS[q]["texte"].format(sujet=sujet),
+                        "a": a, "b": b, "image_a": str(fa), "image_b": str(fb)})
+        return out
+    finally:
+        con.close()
 
 
 def importer(juge, votes):

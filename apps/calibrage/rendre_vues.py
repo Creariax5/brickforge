@@ -80,34 +80,37 @@ def main():
     from .ajouter import DIFF_MIN, difference, normaliser
 
     tmp = config.DOSSIER / "_rendu.png"
-    with db.session() as con:
-        els = [dict(r) for r in con.execute("SELECT * FROM elements WHERE actif=1")]
-        if a.ids:
-            els = [e for e in els if e["id"] in a.ids]
-        els.sort(key=lambda e: e["type"] == "abime")  # les parents d'abord : on compare l'abîmée à son parent
-        deja = db.vues_par_element(con)
-        sortie = []
-        for e in els:
-            if not modele_de(e):
-                print("sans modèle de l'Atelier :", e["id"])
-                continue
-            for vue in VUES:
-                nom = nom_fichier(e["id"], vue)
-                if vue in deja.get(e["id"], {}) and not a.refaire:
-                    sortie.append({"element": e["id"], "vue": vue, "image": nom})
+    try:
+        with db.session() as con:
+            els = [dict(r) for r in con.execute("SELECT * FROM elements WHERE actif=1")]
+            if a.ids:
+                els = [e for e in els if e["id"] in a.ids]
+            els.sort(key=lambda e: e["type"] == "abime")  # les parents d'abord : on compare l'abîmée à son parent
+            deja = db.vues_par_element(con)
+            sortie = []
+            for e in els:
+                if not modele_de(e):
+                    print("sans modèle de l'Atelier :", e["id"])
                     continue
-                rendre(e, vue, tmp)
-                normaliser(tmp, config.IMAGES / nom, masque_haut_gauche=False)
-                if e["type"] == "abime" and e["parent"]:
-                    d = difference(config.IMAGES / nom, config.IMAGES / nom_fichier(e["parent"], vue))
-                    if d is None or d < DIFF_MIN:
-                        print(f"vue écartée {e['id']} {vue} : dégât invisible ({d})")
-                        (config.IMAGES / nom).unlink()
+                for vue in VUES:
+                    nom = nom_fichier(e["id"], vue)
+                    if vue in deja.get(e["id"], {}) and not a.refaire:
+                        sortie.append({"element": e["id"], "vue": vue, "image": nom})
                         continue
-                db.ajouter_vue(con, e["id"], vue, nom)
-                sortie.append({"element": e["id"], "vue": vue, "image": nom})
-            con.commit()
-            print("rendu", e["id"])
+                    rendre(e, vue, tmp)
+                    normaliser(tmp, config.IMAGES / nom, masque_haut_gauche=False)
+                    if e["type"] == "abime" and e["parent"]:
+                        d = difference(config.IMAGES / nom, config.IMAGES / nom_fichier(e["parent"], vue))
+                        if d is None or d < DIFF_MIN:
+                            print(f"vue écartée {e['id']} {vue} : dégât invisible ({d})")
+                            (config.IMAGES / nom).unlink(missing_ok=True)
+                            con.execute("DELETE FROM vues WHERE element=? AND vue=?", (e["id"], vue))
+                            continue
+                    db.ajouter_vue(con, e["id"], vue, nom)
+                    sortie.append({"element": e["id"], "vue": vue, "image": nom})
+                con.commit()
+                print("rendu", e["id"])
+    finally:
         tmp.unlink(missing_ok=True)
     (config.DOSSIER / "vues.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1))
     print(f"{len(sortie)} vues ; liste dans {config.DOSSIER / 'vues.json'}")

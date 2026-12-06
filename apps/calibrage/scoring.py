@@ -8,6 +8,7 @@
 - Accord humains / juge IA : sur les paires où les humains ont une majorité nette.
 """
 import math
+import threading
 import time
 from collections import defaultdict
 
@@ -133,15 +134,21 @@ def qualite_calibreurs(votes):
     return res
 
 
-def majorite_humaine(votes, poids):
-    """{(question, a, b trié): gagnant} pour les paires avec une majorité pondérée nette (> 60 %)."""
+def majorite_humaine(votes, poids, min_calibreurs=2):
+    """{(question, a, b trié): (gagnant, poids_total)} pour les paires avec une majorité pondérée nette (> 60 %)
+    et au moins min_calibreurs calibreurs distincts (hors contrôles or et répétitions)."""
     tas = defaultdict(lambda: defaultdict(float))
+    cals = defaultdict(set)
     for v in votes:
-        if v["controle"] == "or":
+        if v["controle"] is not None:
             continue
-        tas[(v["question"],) + _paire(v["a"], v["b"])][gagnant(v)] += poids.get(v["calibreur"], 1.0)
+        k = (v["question"],) + _paire(v["a"], v["b"])
+        tas[k][gagnant(v)] += poids.get(v["calibreur"], 1.0)
+        cals[k].add(v["calibreur"])
     res = {}
     for k, cpt in tas.items():
+        if len(cals[k]) < min_calibreurs:
+            continue
         total = sum(cpt.values())
         top, w = max(cpt.items(), key=lambda kv: kv[1])
         if top is not None and total > 0 and w / total > 0.6:
@@ -187,13 +194,15 @@ class Cache:
         self.t = 0
         self.n = -1
         self.val = None
+        self._lock = threading.Lock()
 
     def obtenir(self, con, force=False):
-        n = con.execute("SELECT COUNT(*) FROM votes").fetchone()[0]
-        if force or self.val is None or n - self.n >= 25 or time.time() - self.t > 15:
-            self.val = calculer(con)
-            self.n, self.t = n, time.time()
-        return self.val
+        with self._lock:
+            n = con.execute("SELECT COUNT(*) FROM votes").fetchone()[0]
+            if force or self.val is None or n - self.n >= 25 or time.time() - self.t > 15:
+                self.val = calculer(con)
+                self.n, self.t = n, time.time()
+            return self.val
 
 
 def charger_votes(con):
@@ -203,7 +212,12 @@ def charger_votes(con):
         v = dict(r)
         if v["controle"] == "or":
             ea, eb = els.get(v["a"], {}), els.get(v["b"], {})
-            v["attendu"] = v["a"] if ea.get("type") == "officielle" else v["b"] if eb.get("type") == "officielle" else None
+            if ea.get("type") == "abime" and ea.get("parent") == v["b"]:
+                v["attendu"] = v["b"]
+            elif eb.get("type") == "abime" and eb.get("parent") == v["a"]:
+                v["attendu"] = v["a"]
+            else:
+                v["attendu"] = v["a"] if ea.get("type") == "officielle" else v["b"] if eb.get("type") == "officielle" else None
             # contrôle sur une version abîmée désactivée (dégât invisible, par exemple) : il ne mesure rien, on l'écarte
             if not (ea.get("actif", 1) and eb.get("actif", 1)):
                 v["attendu"] = None
@@ -217,7 +231,7 @@ def calculer(con):
     poids = {c: q["poids"] for c, q in qual.items()}
     scores = {}
     for q in config.QUESTIONS:
-        scores[q] = bradley_terry([v for v in votes if v["question"] == q and v["controle"] != "or"], poids)
+        scores[q] = bradley_terry([v for v in votes if v["question"] == q and v["controle"] is None], poids)
     maj = majorite_humaine(votes, poids)
     juges = [dict(r) for r in con.execute("SELECT * FROM votes_juge")]
     return {

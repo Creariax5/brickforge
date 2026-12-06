@@ -24,7 +24,7 @@ Seule, par exemple sur un serveur en ligne :
 ```
 apps/calibrage/   (paquet Python `calibrage`)
   config.py     réglages (questions, parts de contrôles, chemins) — surchargeables par variables d'environnement
-  db.py         schéma SQLite : elements, calibreurs, votes, votes_juge
+  db.py         schéma SQLite : elements, vues, calibreurs, votes, votes_juge, servies
   scheduler.py  choix de la prochaine paire
   scoring.py    Bradley-Terry pondéré, fiabilité des calibreurs, accord entre humains, accord humains / IA
   server.py     API FastAPI et pages
@@ -145,6 +145,7 @@ Journal : `/home/deploy/brickforge-deploy.log`.
 
 Installation (une fois, sur le serveur) :
 ```
+mkdir -p /home/deploy/brickforge-data/calibrage
 git clone https://github.com/Creariax5/brickforge.git /home/deploy/brickforge-prod
 cd /home/deploy/brickforge-prod/deploy/calibrage
 cp .env.example .env && chmod 600 .env      # remplir

@@ -15,6 +15,8 @@ restent. Les nouveaux modèles sont proposés en priorité, puisqu'ils ont le mo
 """
 import argparse
 import json
+import os
+import re
 from pathlib import Path
 
 from . import config, db
@@ -64,20 +66,25 @@ def difference(a: Path, b: Path):
 
 def ajouter(manifeste: Path):
     items = json.loads(Path(manifeste).read_text())
+    items.sort(key=lambda it: it.get("type") == "abime")  # parents d'abord pour DIFF_MIN
     base = Path(manifeste).parent
     with db.session() as con:
         for it in items:
+            if not re.fullmatch(r"\w[\w.-]*", str(it.get("id", ""))):
+                raise ValueError(f"id invalide : {it.get('id')}")
             src = Path(it["fichier"])
             if not src.is_absolute():
                 src = base / src
             nom = f"{it['id']}.png"
-            normaliser(src, config.IMAGES / nom)
+            tmp = config.IMAGES / f".{it['id']}.tmp.png"
+            normaliser(src, tmp)
             if it["type"] == "abime" and it.get("parent"):
-                d = difference(config.IMAGES / nom, config.IMAGES / f"{it['parent']}.png")
+                d = difference(tmp, config.IMAGES / f"{it['parent']}.png")
                 if d is not None and d < DIFF_MIN:
                     print(f"refusé {it['id']} : seulement {d:.2%} de pixels différents de {it['parent']} (dégât invisible)")
-                    (config.IMAGES / nom).unlink()
+                    tmp.unlink(missing_ok=True)
                     continue
+            os.replace(tmp, config.IMAGES / nom)
             db.ajouter_element(con, it["id"], nom, it["type"], it.get("sujet"), it.get("parent"), it.get("meta"), famille=it.get("famille"))
             print("ajouté", it["id"])
 
