@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import json
+import threading
 import traceback
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -50,7 +51,7 @@ def _compact(d):
     c = d.get("contrôle")
     if isinstance(c, dict):
         c = {k: v for k, v in c.items() if k != "durée_s"}
-        if not c.get("volent") and not c.get("collisions"):
+        if not c.get("volent") and not c.get("collisions") and not c.get("sans_point_d_accroche"):
             d.pop("contrôle")
         else:
             nv = c.get("nouveaux_problèmes", {})
@@ -79,16 +80,22 @@ def _out(d: dict) -> list:
     return [text]
 
 
+_TOOL_LOCK = threading.Lock()
+
+
 def tool(fn):
     """Déclare un outil ; toute erreur remonte à Claude avec son message (serveur local : rien à cacher)."""
     @functools.wraps(fn)
     def wrapped(*a, **kw):
-        try:
-            return fn(*a, **kw)
-        except (ValueError, KeyError, FileNotFoundError, T.Conflict) as e:
-            raise ToolError(str(e)) from e
-        except Exception as e:
-            raise ToolError(f"erreur interne {type(e).__name__} : {e}\n" + traceback.format_exc(limit=3)) from e
+        with _TOOL_LOCK:
+            try:
+                return fn(*a, **kw)
+            except KeyError as e:
+                raise ToolError(f"paramètre ou clé manquante : {e}") from e
+            except (ValueError, FileNotFoundError, T.Conflict) as e:
+                raise ToolError(str(e)) from e
+            except Exception as e:
+                raise ToolError(f"erreur interne {type(e).__name__} : {e}\n" + traceback.format_exc(limit=3)) from e
     return mcp.tool(structured_output=False)(wrapped)
 
 
@@ -386,10 +393,10 @@ def mirror(select: dict | str, plane_x: float = 0.0, copy: bool = True, dry_run:
 
 @tool
 def cover(select: dict | str | None = None, direction: str = "haut", kind: str = "tuiles", color: str | int = "gris clair",
-          max_size: list[int] = [2, 4], group: str | None = None, model: str | None = None) -> list:
+          max_size: list[int] | None = None, group: str | None = None, model: str | None = None) -> list:
     """Couvre les tenons libres et visibles tournés vers `direction` (haut, avant, gauche…) des pièces sélectionnées, avec
     des tuiles (surface lisse) ou des plaques, les plus grandes d'abord ; chaque pièce est accrochée et vérifiée."""
-    return _out(T.cover(select, direction, kind, color, tuple(max_size), group, model))
+    return _out(T.cover(select, direction, kind, color, tuple(max_size or (2, 4)), group, model))
 
 
 @tool

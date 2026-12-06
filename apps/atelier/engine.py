@@ -9,6 +9,8 @@ liaison `_match`, volume plein des pièces au voxel. Les règles sont celles du 
 Points d'accroche : chaque pièce a ses mâles M1, M2… (tenons, barres) et ses femelles F1, F2… (creux, tubes, clips),
 numérotés dans l'ordre de la Shadow Library, doublons retirés. Un point d'accroche d'un modèle s'écrit « p17.M3 ».
 Direction d'un point : celle vers laquelle il s'ouvre (un tenon sur le dessus : « haut » ; un creux dessous : « bas »).
+
+Bibliothèque, sans commande : importée par atelier.model, atelier.tools et atelier.build.
 """
 
 from __future__ import annotations
@@ -120,7 +122,8 @@ class Scene:
             names_n = named_snaps(p["part"])
             for jc, pc, xc, sc in wc:
                 for jn, pn, xn, sn in wn:
-                    if np.abs(pc - pn).max() > 45:
+                    reach = sc["len"] + sn["len"] + POS_TOL
+                    if np.abs(pc - pn).max() > max(45.0, reach):
                         continue
                     if _match(pc, xc, sc, pn, xn, sn):
                         out.append((i, names_c[jc]["name"], names_n[jn]["name"]))
@@ -207,6 +210,8 @@ class Scene:
     def _outside(self, pos, d, own) -> bool:
         if not hasattr(self, "_lo"):
             self.near((pos, pos))
+        if not self._ok.any():
+            return True
         lo, hi = self._lo[self._ok].min(0) - 2, self._hi[self._ok].max(0) + 2
         q = pos + d * 3.0
         while (q >= lo).all() and (q <= hi).all():
@@ -218,7 +223,7 @@ class Scene:
     def _blocked(self, q, own) -> bool:
         for i in self.near((q, q), margin=0.5, exclude={own}):
             p = self.parts[i]
-            sb = solid(p["part"])
+            sb = closed_solid(p["part"])
             if sb is None:
                 continue
             g, lo, depth = sb
@@ -287,7 +292,9 @@ def _vol(part):
 
 
 def same(a, b) -> bool:
-    return a["part"] == b["part"] and all(abs(x - y) < 1.0 for x, y in zip(a["m"], b["m"]))
+    return (a["part"] == b["part"]
+            and all(abs(x - y) < 1.0 for x, y in zip(a["m"][:3], b["m"][:3]))
+            and all(abs(x - y) < 0.02 for x, y in zip(a["m"][3:], b["m"][3:])))
 
 
 def clash(a, b, linked=False) -> int:
@@ -333,6 +340,7 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
     ts = snap_by_name(tp["part"], sname)
     Rt_, tt = geom.Rt(tp["m"])
     T_pos, T_ax = Rt_ @ ts["pos"] + tt, Rt_ @ ts["axis"]
+    T_ax = T_ax / (np.linalg.norm(T_ax) or 1.0)
     T_raw = ts["raw"]
     mine = [s for s in named_snaps(part) if s["g"] != ts["g"]]
     if my_snap:
@@ -364,7 +372,7 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
     for c in cands:
         cand = {"part": part, "color": color, "m": c["m"]}
         box = near_box(c)
-        c["near"] = scene.near(box)
+        c["near"] = scene.near(box) if box is not None else []
         c["links"] = scene.links_with(cand, c["near"])
         c["upright"] = bool((c["R"] @ np.array([0, -1.0, 0]))[1] < -0.999)
         c["box"] = box
@@ -380,7 +388,7 @@ def attach_candidates(scene: Scene, part: str, color: int, target: str, my_snap:
             n = clash(cand, scene.parts[i], i in linked)
             if n:
                 coll.append([scene.parts[i]["id"], n])
-        ground = bool(abs(c["box"][1][1]) < 1.0)
+        ground = bool(c["box"] is not None and abs(c["box"][1][1]) < 1.0)
         c.update({"collisions": coll, "ok": bool(not coll and (bool(linked) or ground))})
         out.append(c)
         if sum(o["ok"] for o in out) >= want:
@@ -401,6 +409,8 @@ def snap_pose(scene: Scene, part: str, color: int, R, t, max_shift: float = 12.0
     def evaluate(tt):
         cand = {"part": part, "color": color, "m": geom.m_of(R, tt)}
         box = _bbox_world(cand)
+        if box is None:
+            return None
         near = scene.near(box)
         links = scene.links_with(cand, near)
         linked = {l[0] for l in links}
@@ -417,6 +427,8 @@ def snap_pose(scene: Scene, part: str, color: int, R, t, max_shift: float = 12.0
     if not mine:
         return None
     box = _bbox_world({"part": part, "m": geom.m_of(R, t)})
+    if box is None:
+        return None
     deltas = {}
     for i in scene.near((box[0] - max_shift, box[1] + max_shift), margin=0):
         for _, pos, ax, raw in scene.wsnaps(scene.parts[i]):

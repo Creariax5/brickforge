@@ -2,4 +2,6 @@
 Rien de propre à un format n'est codé dans le reste de l'Atelier.
 
   brickheadz   les 101 BrickHeadz officielles : plus proche, squelette, modules par zone
+
+Paquet, sans commande ; reconstruire l'index BrickHeadz : .venv/bin/python -m atelier.priors.brickheadz --build
 """

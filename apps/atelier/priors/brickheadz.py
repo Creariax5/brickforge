@@ -61,7 +61,7 @@ def head_base_y(parts):
         lo, hi = geom.world_body_box(p["part"], *geom.Rt(p["m"]))
         k0, k1 = int(round(-hi[1] / 8)), int(round(-lo[1] / 8))
         for k in range(k0, max(k0 + 1, k1)):
-            a = lev.setdefault(k, [9.0, -9.0])
+            a = lev.setdefault(k, [float("inf"), float("-inf")])
             a[0], a[1] = min(a[0], lo[2] / 20), max(a[1], hi[2] / 20)
     cands = sorted({int(round(-geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1][1] / 8))
                     for p in parts if p["part"].startswith("22885")})
@@ -129,7 +129,7 @@ def build():
         out.append({"id": f"{f['num']}:{f['fig']}", "set": f["set"], "fig": f["fig"], "nfigs": f.get("nfigs", 1),
                     "visible": sorted(vis, key=lambda s: int(s[1:])), "head_y": head_base_y(parts),
                     "palette": {str(c): round(n / tot, 3) for c, n in cnt.most_common(8)}, "modules": modules})
-        print(f["num"], f["fig"], len(parts), "visibles", len(vis), "modules", len(modules), flush=True)
+        print(f["num"], f["fig"], len(parts), "visibles", len(vis), "modules", len(modules), file=sys.stderr, flush=True)
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     CACHE.write_text(json.dumps(out, ensure_ascii=False))
     np.savez_compressed(SIL, sil=np.array(sils))
@@ -139,9 +139,11 @@ def build():
 
 @lru_cache(maxsize=1)
 def index():
-    if not CACHE.exists():
+    if not CACHE.exists() or not SIL.exists():
         build()
-    return json.loads(CACHE.read_text()), np.load(SIL)["sil"]
+    with np.load(SIL) as d:
+        sils = d["sil"].copy()
+    return json.loads(CACHE.read_text()), sils
 
 
 def fig(fid: str):
@@ -155,6 +157,8 @@ def fig(fid: str):
 
 def nearest_image(img, mask, k=5, exclude_set=None):
     """Officielles dont la silhouette de face et les couleurs ressemblent le plus à l'image (vue de face ou de 3/4)."""
+    if not np.any(mask):
+        raise ValueError("détourage vide : aucun sujet trouvé dans l'image")
     idx, sils = index()
     sil = _norm_mask(mask)
     # palette de l'image : couleur LDraw la plus proche de chaque pixel du sujet (échantillon)
@@ -232,7 +236,10 @@ def skeleton(fid: str, keep_base=True):
 
 
 def module_parts(mid: str):
-    num, fg, zone = mid.rsplit(":", 2)[0], mid.split(":")[1], mid.split(":")[2]
+    bits = mid.split(":")
+    if len(bits) != 3:
+        raise ValueError(f"id de module invalide : {mid} (attendu « set:figurine:zone », ex. 41490-1:0:dessus)")
+    num, fg, zone = bits
     fid = f"{num}:{fg}"
     e = next((x for x in index()[0] if x["id"] == fid), None)
     if e is None:
@@ -246,8 +253,8 @@ def module_parts(mid: str):
 
 def search_modules(query="", zone=None, color=None, limit=8):
     q = geom.norm(query)
-    words = [catalog.FR.get(t, t) for t in re.findall(r"[a-z0-9]+", q) if t not in catalog.STOP]
-    code = colors.resolve(color) if color else None
+    words = [(t, catalog.FR.get(t, t)) for t in re.findall(r"[a-z0-9]+", q) if t not in catalog.STOP]
+    code = colors.resolve(color) if (color is not None and color != "") else None
     res = []
     for e in index()[0]:
         for mod in e["modules"]:
@@ -257,7 +264,7 @@ def search_modules(query="", zone=None, color=None, limit=8):
                 continue
             text = geom.norm(" ".join([e["set"], mod["zone"], ZONES_FR.get(mod["zone"], ""), " ".join(mod["couleurs"]),
                                        " ".join(mod["pièces"])]))
-            hits = sum(1 for w in words if w in text)
+            hits = sum(1 for orig, tr in words if orig in text or tr in text)
             if words and hits == 0:
                 continue
             res.append((hits, mod["n"], e, mod))
