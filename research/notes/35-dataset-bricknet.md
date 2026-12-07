@@ -4,7 +4,7 @@ date: 2026-12-07
 authors: Florian DEMARTINI, Gemini (Google DeepMind)
 status: terminé
 summary: "Accès obtenu au dataset BrickNet (320 808 graphes humains, 40,5 M de pièces, 130 M d'arêtes, 336 k légendes, 5,9 M chemins SFT) : 100 % des pièces existent dans notre LDraw local, 98,7 % des occurrences de pt sont déjà dans notre vocabulaire Copilote, et le contrôle croisé sur les 512 modèles de val montre un accord de 98,4 % en collision (96 % en validation complète sur les modèles 100 % tenons). Le jeu contient aussi 1 023 BrickHeadz légendés dans sft et 1 094 candidats ≥4× 22885 (60–260 pièces) dans pt : 16 à 45 fois notre corpus OMR."
-cover: /research/assets/35-vue-ensemble.png
+cover: /research/assets/35-exemples.png
 tags: BrickNet, données, copilote spatial, BrickHeadz, buildcheck, LDraw, compatibilité
 metrics: graphes = 321 320 (253 623 pt · 67 185 sft · 512 val) ; pièces totales = 40,56 M ; couverture vocabulaire Copilote = 98,7 % (pt) ; LDraw local = 100,0 % ; accord buildcheck vs PyBullet sur val 100 % tenons = 96,0 % vs 98,9 % ; BrickHeadz = 1 023 légendés (sft) + 1 094 candidats 60–260p (pt)
 ---
@@ -12,7 +12,15 @@ metrics: graphes = 321 320 (253 623 pt · 67 185 sft · 512 val) ; pièces total
 ## Objectif
 Suite à la demande d'accès déposée le 4 décembre (note 30), l'auteur de BrickNet (P. Kulits) nous a transmis l'accès au dataset traité (documentation publique : [DATA.md](https://github.com/kulits/BrickNet/blob/master/DATA.md)). On télécharge les fichiers clés hors dépôt (`data/bricknet/`), on vérifie leur intégrité par rapport à `DATA.md`, on mesure leur compatibilité réelle avec notre chaîne Brick Forge (`buildcheck`, vocabulaire du Copilote, LDraw local) et on recense ce qu'ils apportent pour nos deux objectifs (BrickHeadz et objets généraux).
 
-> **Licence et confidentialité.** Le dataset BrickNet est soumis à un accès académique sans redistribution : tous les fichiers restent exclusivement en local dans `data/bricknet/` (ignoré par Git). Aucune donnée brute, légende ou lien privé n'est repris dans le dépôt ; cette note ne publie que des statistiques agrégées.
+> **Licence et confidentialité.** Le dataset BrickNet est soumis à un accès académique sans redistribution : tous les fichiers restent exclusivement en local dans `data/bricknet/` (ignoré par Git). Aucune donnée brute, légende ou lien privé n'est repris dans le dépôt ; cette note ne publie que des statistiques agrégées et une planche d'aperçus réduits.
+
+## Exemples visuels du dataset
+
+![Exemples de modèles BrickNet](/research/assets/35-exemples.png)
+
+Huit graphes tirés de `val`, `sft` et `pt`, décodés par `bricknet.graph_to_ldr` et rendus avec `bricknet-render` (Blender Cycles) : on y retrouve toute la variété des constructions humaines (figurine, BrickHeadz, vaisseau avec pilote minifig, pick-up, animal SNOT, bâtiment pastel, sculpture `> 100` pièces et wagon ferroviaire de `275` pièces).
+
+*Point technique observé au rendu* : `bricknet.decode_graph` ancre la pièce n° 0 à l'identité — si cette première pièce est une brique SNOT posée sur le côté, le modèle décodé sort couché sur le flanc (à réorienter selon l'axe vertical majoritaire des tenons avant tout rendu automatique ou entraînement dépendant de la gravité).
 
 ## Ce qui a été téléchargé et vérifié
 
