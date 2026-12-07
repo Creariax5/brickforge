@@ -453,7 +453,8 @@ def evaluer_test(model, jeu, T, cfg, dev, n=1000):
 
 
 def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, lr: float, mesure_tous: int,
-              nom: str | None = None, train_fichiers: list[Path] | None = None, init: Path | None = None,
+              nom: str | None = None, train_fichiers: list[Path] | None = None,
+              val_fichiers: list[Path] | None = None, init: Path | None = None,
               graine: int | None = None, ignorer_couleur: bool = False, pas_test: bool = False,
               cpu_essai: bool = False):
     global AUTOCAST
@@ -468,7 +469,7 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
     T = Tables(jeu, dev)
     o = ORDRES[cfg["ordre"]]
     tr = Donnees(jeu, "train", T, cfg["K"], o, dev, fichiers=train_fichiers)
-    va = Donnees(jeu, "val", T, cfg["K"], o, dev)
+    va = Donnees(jeu, "val", T, cfg["K"], o, dev, fichiers=val_fichiers)
     model = Modele(cfg, len(T.mots), T).to(dev)
     if init is not None:
         ck0 = torch.load(init, map_location=dev)
@@ -481,7 +482,7 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
     out = sortie / nom_run
     out.mkdir(parents=True, exist_ok=True)
     print(f"{nom_run} ({variante}) : {dev} ; {n_par / 1e6:.1f} M ; {len(tr)} questions ; cfg {cfg}", flush=True)
-    pas, s, t0, meilleur = (5 if cpu_essai else 10 ** 9), 0, time.time(), float("inf")
+    pas, s, t0, meilleur, derniere_m = (5 if cpu_essai else 10 ** 9), 0, time.time(), float("inf"), None
     with (out / "journal.jsonl").open("w") as journal:
         while s < pas:
             s += 1
@@ -502,12 +503,14 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
             if s % mesure_tous == 0 or s == pas:
                 m = mesurer(model, va, ignorer_couleur=ignorer_couleur)
                 m.update({"pas": s, "minutes": round((time.time() - t0) / 60, 1)})
+                derniere_m = m
                 journal.write(json.dumps(m) + "\n")
                 journal.flush()
                 print(json.dumps(m), flush=True)
                 if m["perte"] < meilleur:
                     meilleur = m["perte"]
                     torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, out / "modele.pt")
+    torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": derniere_m}, out / "dernier.pt")
     ck = torch.load(out / "modele.pt", map_location=dev)
     model.load_state_dict(ck["etat"])
     test_res = {} if pas_test else evaluer_test(model, jeu, T, cfg, dev)
@@ -524,7 +527,8 @@ if __name__ == "__main__":
     a.add_argument("--nom", help="nom du dossier de sortie (par défaut : --variante)")
     a.add_argument("--jeu", default="data/copilote/jeu2")
     a.add_argument("--train", help="fichier(s) .npy d'entraînement séparés par des virgules")
-    a.add_argument("--init", help="checkpoint modele.pt de pré-entraînement")
+    a.add_argument("--val", help="fichier(s) .npy de validation séparés par des virgules (défaut : val.npy du jeu)")
+    a.add_argument("--init", help="checkpoint modele.pt ou dernier.pt de pré-entraînement")
     a.add_argument("--graine", type=int)
     a.add_argument("--ignorer-couleur", action="store_true")
     a.add_argument("--pas-test", action="store_true")
@@ -536,7 +540,8 @@ if __name__ == "__main__":
     a.add_argument("--cpu-essai", action="store_true")
     x = a.parse_args()
     tf = [Path(p) for p in x.train.split(",")] if x.train else None
+    vf = [Path(p) for p in x.val.split(",")] if x.val else None
     entrainer(x.variante, Path(x.jeu), Path(x.sortie), x.minutes, x.lot, x.lr, x.mesure_tous,
-              nom=x.nom, train_fichiers=tf, init=Path(x.init) if x.init else None,
+              nom=x.nom, train_fichiers=tf, val_fichiers=vf, init=Path(x.init) if x.init else None,
               graine=x.graine, ignorer_couleur=x.ignorer_couleur, pas_test=x.pas_test,
               cpu_essai=x.cpu_essai)
