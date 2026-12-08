@@ -8,7 +8,6 @@ Sorties : data/brickheadz/zones.json, research/assets/09b-*.png
 
 import json
 from collections import Counter, defaultdict
-from pathlib import Path
 
 import numpy as np
 
@@ -150,11 +149,15 @@ def analyse():
             "above_head": bool(up.any()), "ears_or_horns": bool(up[:NX // 2 - 2].any() and up[NX // 2 + 2:].any() and not up[NX // 2 - 1:NX // 2 + 1].any()),
             "outside": len(per_zone.get("hors", [])),
         })
-    return figures, feats, vocab, vocab_n, hidden, hidden_fig, zstats, faces, np.stack(occ_all)
+    stacked = np.stack(occ_all) if occ_all else np.zeros((0, NX, NY, NZ), bool)
+    return figures, feats, vocab, vocab_n, hidden, hidden_fig, zstats, faces, stacked
 
 
 def report(figures, feats, vocab, vocab_n, hidden, hidden_fig, zstats, faces, occ):
     import cv2
+    if not figures:
+        return {"n": 0, "zones": [], "hidden_top": [], "features": []}
+    ASSETS.mkdir(parents=True, exist_ok=True)
     n = len(figures)
     out = {"n": n, "zones": [], "hidden_top": [], "features": feats}
     for k, label, _ in ZONES:

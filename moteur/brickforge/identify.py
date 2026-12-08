@@ -65,8 +65,12 @@ class Piece:
 
 def _studs_and_grids(img_work: np.ndarray, mask_work: np.ndarray):
     studs = detect_studs(img_work, mask_work)
+    if len(studs) < 4:
+        raise RuntimeError(f"vue de dessus : trop peu de tenons détectés ({len(studs)})")
     r = float(np.median(studs[:, 2]))
     p, groups, labels = local_grids(studs[:, :2], r)
+    if not groups:
+        raise RuntimeError("vue de dessus : aucune grille locale trouvée")
     return studs, r, p, groups, labels
 
 
@@ -100,9 +104,11 @@ def _label_map(masks: np.ndarray) -> np.ndarray:
 
 def identify(image: Path, seg_path: Path, out_dir: Path | None = None, stem: str | None = None) -> list[Piece]:
     full = cv2.imread(str(image))
+    if full is None:
+        raise FileNotFoundError(f"image illisible : {image}")
     data = np.load(seg_path)
     masks, s_seg = data["masks"], float(data["scale"])
-    img = cv2.resize(full, None, fx=s_seg, fy=s_seg, interpolation=cv2.INTER_AREA)
+    img = cv2.resize(full, (masks.shape[2], masks.shape[1]), interpolation=cv2.INTER_AREA)
 
     # Tenons et grilles locales à la résolution de travail, ramenés à la résolution des segments
     s_work = WORK_WIDTH / full.shape[1]
@@ -120,7 +126,7 @@ def identify(image: Path, seg_path: Path, out_dir: Path | None = None, stem: str
 
     # 1. Les segments-tenons ne sont pas des pièces : on les retire (les tenons sont déjà détectés)
     areas = masks.reshape(len(masks), -1).sum(1)
-    is_stud = np.array([_is_stud_mask(m, a, r_stud) for m, a in zip(masks, areas)])
+    is_stud = np.array([_is_stud_mask(m, a, r_stud) for m, a in zip(masks, areas)], dtype=bool)
     lab = _label_map(masks[~is_stud])
     keep_idx = np.nonzero(~is_stud)[0]
     # les pixels des tenons retirés reviennent au segment qui les entoure (fermeture morphologique)

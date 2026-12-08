@@ -72,6 +72,8 @@ def load_scene(assembly: dict):
             c = (128, 128, 128)
         cols.append(np.repeat(np.array([c], np.float32), len(w), 0))
         codes.append(np.full(len(w), int(p["color"]), np.int32))
+    if not tris:
+        raise ValueError("assemblage vide : aucune pièce visible")
     hull_v = [np.unique(w.reshape(-1, 3).round(1), axis=0) for w in tris]   # sommets uniques par pièce
     hull_idx = np.cumsum([0] + [len(h) for h in hull_v])
     hull_v = np.concatenate(hull_v)
@@ -86,13 +88,15 @@ def load_scene(assembly: dict):
 # ------------------------------------------------------------------ caméra
 
 def camera_basis(az, el, roll):
+    el = float(np.clip(el, -89.9, 89.9))
     a, e, r = map(math.radians, (az, el, roll))
     d = np.array([math.sin(a) * math.cos(e), math.sin(e), math.cos(a) * math.cos(e)])  # cible -> caméra
     f = -d
-    # vues quasi verticales : la tête (-Z) vers le haut de l'image, au-dessus comme en dessous
-    upref = np.array([0.0, 1.0, 0.0]) if abs(el) < 80 else np.array([-math.sin(a), 0.0, -math.cos(a)])
+    # vues quasi verticales : la tête (-Z) vers le haut de l'image, sans bascule à el = -80°
+    s_el = 1.0 if el >= 0 else -1.0
+    upref = np.array([0.0, 1.0, 0.0]) if abs(el) < 80 else np.array([-s_el * math.sin(a), 0.0, -s_el * math.cos(a)])
     right = np.cross(f, upref)
-    right /= np.linalg.norm(right)
+    right /= np.linalg.norm(right) + 1e-12
     up = np.cross(right, f)
     c, s = math.cos(r), math.sin(r)
     right, up = c * right + s * up, -s * right + c * up
@@ -218,18 +222,24 @@ def fit_camera(scene, center, radius, target_mask, inits, prev=None, limits=None
                      options={"maxfev": 60 * len(idx), "xtol": 1e-3, "ftol": 1e-4})
         v = x0.copy()
         v[idx] += r.x * scale[idx]
-        return dict(zip(keys, v)), r.fun
+        res = dict(zip(keys, v))
+        res["focal"] = max(float(res["focal"]), 0.3)
+        res["dist"] = max(float(res["dist"]), radius * 0.5)
+        res["el"] = float(np.clip(res["el"], -89.9, 89.9))
+        return res, r.fun
 
     # silhouettes presque symétriques : on essaie aussi chaque départ retourné de 180°
     starts = [align(make(a, e, roll=r)) for a, e in inits for r in ((0, 180) if abs(e) > 60 else (0,))]
     if prev:
         starts.append(dict(prev))
+    if not starts:
+        starts.append(align(make(0, 0)))
     if fixed_dist:
         for c in starts:   # même cadrage, mais distance imposée : la taille est rattrapée par la focale
-            c["focal"] *= fixed_dist / c["dist"]
+            c["focal"] *= fixed_dist / max(c["dist"], 1e-6)
             c["dist"] = fixed_dist
     starts.sort(key=loss_cam)
-    best, best_l = None, 9.0
+    best, best_l = starts[0], float("inf")
     size_key = "focal" if fixed_dist else "dist"
     all_keys = [k for k in keys if not (fixed_dist and k == "dist")]
     for cam in starts[:3]:                                   # les 3 meilleurs départs
@@ -261,6 +271,9 @@ def color_mismatch(photo, code_img, both, model_codes):
     """Couleur zone par zone : pour chaque zone connexe de même code dans le rendu, couleur médiane
     de la photo -> couleur LEGO la plus proche (parmi celles du modèle) -> même famille que la pièce ?
     Robuste aux ombres et reflets, qui faussent une comparaison pixel par pixel."""
+    model_codes = [c for c in model_codes if c in colors.CODES]  # code_bgr ne connaît que la palette (ex. 297 Pearl Gold)
+    if not model_codes:                                          # rien à comparer (cvtColor refuse un tableau vide)
+        return np.zeros_like(both), 0.0, np.full(code_img.shape, -1, np.int32)
     lab = cv2.cvtColor(photo, cv2.COLOR_BGR2LAB).astype(np.float32)
     pal = np.array([colors.code_bgr(c) for c in model_codes], np.uint8)[None]
     pal = cv2.cvtColor(pal, cv2.COLOR_BGR2LAB)[0].astype(np.float32)

@@ -158,7 +158,7 @@ def features(st, T, j, cands, lib, ps):
     keep = np.array([bool(lib[e]["keep"]) for e in ei], np.float32)
     n = len(c)
     sc = np.stack([g / np.maximum(vols, 1), g / 100, vols / 100, np.full(n, j / F.NY), np.full(n, ps / 2),
-                   keep, sh[:, 0] / 16, sh[:, 1] / 8, ii / F.N, kk / F.N, np.full(n, j / F.NY)], 1).astype(np.float32)
+                   keep, sh[:, 0] / 16, sh[:, 1] / 8, ii / F.N, kk / F.N, sh[:, 2] / 16], 1).astype(np.float32)
     return cube, sc, ei.astype(np.int64), glob_view(T, blocked, j)
 
 
@@ -201,8 +201,10 @@ class Policy:
             import torch
             torch.set_num_threads(1)
             ck = torch.load(path, map_location="cpu")
+            sd = ck["net"] if "net" in ck else ck
+            nent = nent or int(sd["emb.weight"].shape[0])
             self.net = make_net(nent)
-            self.net.load_state_dict(ck["net"] if "net" in ck else ck)
+            self.net.load_state_dict(sd)
             self.net.eval()
             self.has_value = bool(ck.get("value_ok", False)) if "net" in ck else False
 
@@ -358,6 +360,8 @@ def value_states(T, lib, pieces, ps_list):
         rk = [(float(len(exp) - r), p["e"], p["i"], p["k"], p["px"], p["pz"]) for r, p in enumerate(exp)]
         F._accept(st, rk, j, lib, 0)
         out.append(np.packbits(glob_view(T, st["occ"] | st["res"], j), axis=-1))
+    if not out:
+        return np.zeros((0, 3, GX, GY, (GZ + 7) // 8), np.uint8)
     return np.stack(out)
 
 
@@ -438,27 +442,36 @@ def load_data(names):
         p, n = blk[d["pos"][blk]], blk[~d["pos"][blk]]
         if len(p) and len(n):
             pairs.append(np.stack(np.meshgrid(p, n, indexing="ij"), -1).reshape(-1, 2))
+    if not pairs:
+        return None
     d["pairs"] = np.concatenate(pairs)
     return d
 
 
 def load_value(names):
-    G, Y = [], []
-    want = {_fname(n) for n in names}
-    for f in sorted((RUN / "value").glob("*.npz")):
-        if f.name.split("__")[0] in want:
+    G, Y, FID = [], [], []
+    want = {_fname(n): i for i, n in enumerate(names)}
+    vdir = RUN / "value"
+    if not vdir.exists():
+        return None
+    for f in sorted(vdir.glob("*.npz")):
+        key = f.name.split("__")[0]
+        if key in want:
             z = np.load(f)
             G.append(z["glob"])
             Y.append(z["y"])
+            FID.append(np.full(len(z["y"]), want[key], np.int32))
     if not G:
         return None
-    return {"glob": np.concatenate(G), "y": np.concatenate(Y)}
+    return {"glob": np.concatenate(G), "y": np.concatenate(Y), "fid": np.concatenate(FID)}
 
 
 def train(train_names, held_names, nent, steps, init=None, on_log=None):
     import torch
-    dev = "mps" if torch.backends.mps.is_available() else "cpu"
+    dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     tr, va = load_data(train_names), load_data(held_names)
+    if tr is None or not len(tr["pairs"]) or steps <= 0:
+        raise ValueError("aucune donnée d'entraînement exploitable pour fill_learn.train")
     vtr, vva = load_value(train_names), load_value(held_names)
     net = make_net(nent).to(dev)
     if init and Path(init).exists():
@@ -494,8 +507,9 @@ def train(train_names, held_names, nent, steps, init=None, on_log=None):
             p = net.value(unp(d["glob"][idx], GZ)).cpu().numpy()
         net.train()
         y = d["y"][idx]
+        fid = d["fid"][idx] if "fid" in d else np.zeros(len(idx), np.int32)
         a, b = rng.integers(0, len(idx), (2, 20000))
-        m = np.abs(y[a] - y[b]) > 0.01
+        m = (fid[a] == fid[b]) & (np.abs(y[a] - y[b]) > 0.01)
         rank = float(((p[a] > p[b]) == (y[a] > y[b]))[m].mean()) if m.any() else None
         return round(float(np.abs(p - y).mean()), 4), (round(rank, 4) if rank is not None else None)
 
@@ -596,7 +610,7 @@ def main(iters=4, workers=13):
                 if r["kind"] in ("expert", "ceiling") and (b is None or r["score"] > b["score"]):
                     best[r["name"]] = sh
                 if r["kind"] == "eval":
-                    _save_model(r["name"], r, f"eval{r['iter']}_w{r['width']}")
+                    _save_model(r["name"], r, f"eval{r['iter']}_w{r['width']}_l{str(r['lam']).replace('.', 'p')}")
                 S.log(f"{label} · {r['name']} λ={r['lam']} faisceau {r['width']} → volume {r['score']:.3f} "
                       f"({r['n']} pièces, {r['seconds']:.0f} s)")
             return out

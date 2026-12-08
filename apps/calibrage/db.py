@@ -3,10 +3,14 @@ import hashlib
 import json
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 
 from . import config
+
+_INIT_LOCK = threading.Lock()
+_INITIALISEES: set[str] = set()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS elements (
@@ -57,16 +61,20 @@ CREATE TABLE IF NOT EXISTS votes_juge (
     detail      TEXT,
     le          REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS servies (
+    calibreur   TEXT PRIMARY KEY,
+    question    TEXT,
+    a           TEXT,
+    b           TEXT,
+    controle    TEXT,
+    le          REAL,
+    vue         TEXT
+);
 """
 
 
-def connecter():
-    config.DOSSIER.mkdir(parents=True, exist_ok=True)
-    config.IMAGES.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(config.BASE, timeout=10)
-    con.row_factory = sqlite3.Row
+def _initialiser(con):
     con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     # version en ligne : un calibreur connecté avec Google est retrouvé par son email (jamais affiché ni exporté)
     if "email" not in {r["name"] for r in con.execute("PRAGMA table_info(calibreurs)")}:
@@ -75,6 +83,27 @@ def connecter():
     # vues et familles : colonnes ajoutées après coup (les anciens votes ont vue NULL = vue par défaut)
     _colonne(con, "elements", "famille", f"TEXT NOT NULL DEFAULT '{config.FAMILLE_DEFAUT}'")
     _colonne(con, "votes", "vue", "TEXT")
+    _colonne(con, "servies", "vue", "TEXT")
+    con.commit()
+
+
+def connecter():
+    cle = str(config.BASE.resolve())
+    if cle not in _INITIALISEES:
+        with _INIT_LOCK:
+            if cle not in _INITIALISEES:
+                config.DOSSIER.mkdir(parents=True, exist_ok=True)
+                config.IMAGES.mkdir(parents=True, exist_ok=True)
+                con_init = sqlite3.connect(config.BASE, timeout=10)
+                con_init.row_factory = sqlite3.Row
+                try:
+                    _initialiser(con_init)
+                finally:
+                    con_init.close()
+                _INITIALISEES.add(cle)
+    con = sqlite3.connect(config.BASE, timeout=10)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
     return con
 
 
@@ -153,10 +182,14 @@ def elements_actifs(con):
 
 
 def calibreur_google(con, email, nom):
-    """Le jeton du calibreur lié à cet email, créé à la première connexion."""
+    """Le jeton du calibreur lié à cet email, créé à la première connexion (atomique sous concurrence)."""
     r = con.execute("SELECT id FROM calibreurs WHERE email=?", (email,)).fetchone()
     if r:
         return r["id"]
-    jeton = nouveau_calibreur(con, nom)
-    con.execute("UPDATE calibreurs SET email=? WHERE id=?", (email, jeton))
-    return jeton
+    jeton = secrets.token_urlsafe(18)
+    con.execute(
+        "INSERT INTO calibreurs(id, pseudo, cree_le, email) VALUES (?,?,?,?) "
+        "ON CONFLICT(email) WHERE email IS NOT NULL DO NOTHING",
+        (jeton, nom.strip()[:40] or "anonyme", time.time(), email),
+    )
+    return con.execute("SELECT id FROM calibreurs WHERE email=?", (email,)).fetchone()["id"]

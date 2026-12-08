@@ -117,6 +117,8 @@ def surface_dist(verts_ldu, placed):
         f = u + w > 1
         u[f], w[f] = 1 - u[f], 1 - w[f]
         P.append(a[rep] + (b[rep] - a[rep]) * u[:, None] + (c[rep] - a[rep]) * w[:, None])
+    if not P:
+        return np.zeros(len(verts_ldu), np.float32)
     pts = np.vstack(P)
     r = 2
     n, ny = F.N * r, F.NY * r
@@ -128,7 +130,8 @@ def surface_dist(verts_ldu, placed):
     g = ndimage.binary_fill_holes(ndimage.binary_closing(g, iterations=1))
     skin = g & ~ndimage.binary_erosion(g)
     keep = skin[idx(pts)]
-    d, _ = cKDTree(pts[keep]).query(verts_ldu, workers=-1)
+    ref_pts = pts[keep] if keep.any() else pts
+    d, _ = cKDTree(ref_pts).query(verts_ldu, workers=-1)
     vi = idx(verts_ldu)
     inside = g[vi] & ~skin[vi]
     return np.where(inside, -d, d).astype(np.float32)
@@ -147,6 +150,8 @@ def run(glb, ref):
     info.update({"dist_median": float(np.median(np.abs(d))), "dist_lt2": float((np.abs(d) < 2).mean())})
     m2 = _up(mesh, info["up"]).copy()
     m2.vertices = verts
+    if not info["mirror"]:                                        # to_frame inverse Y (det = -1) : retourner les faces sans miroir Z
+        m2.faces = m2.faces[:, ::-1]
     m2.export(glb.parent / "fit.glb")
     (glb.parent / "fit_dist.bin").write_bytes(d.tobytes())
     np.save(glb.parent / "fit_cells.npy", H)
@@ -156,4 +161,6 @@ def run(glb, ref):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit("usage : python -m brickforge.mesh_fit <maillage.glb> [ref]")
     run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "40377-1:0")

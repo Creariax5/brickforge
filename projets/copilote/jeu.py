@@ -15,7 +15,9 @@ impose la pièce et la couleur, il donne l'accroche (c'est l'usage depuis l'Atel
 
 Séparation par set (jamais une question d'un set de test dans l'entraînement) ; 8 BrickHeadz toujours en test.
 
-    .venv/bin/python -m copilote.jeu            # → data/copilote/jeu/{train,val,test}.npy, vocab.json
+    .venv/bin/python -m copilote.jeu            # → data/copilote/jeu_nouveau/{train,val,test}.npy, vocab.json
+    .venv/bin/python -m copilote.jeu --sortie data/copilote/jeu3
+Défaut volontairement neuf : data/copilote/jeu (vocabulaire de run2, 6 champs, lu par le builder) n'est pas écrasé.
 """
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ from brickforge.ldlib import _find
 
 ROOT = RACINE
 SEQ = ROOT / "data" / "copilote" / "sequences"
-JEU = ROOT / "data" / "copilote" / "jeu"
+JEU = ROOT / "data" / "copilote" / "jeu_nouveau"     # jamais data/copilote/jeu (run2) par défaut
 K = 96                 # pièces de contexte (les variantes à 48 prennent les 48 premières : même ordre)
 RECENTES = 8           # dont les dernières posées, toujours
 PORTEE = 32            # positions relatives bornées à ± 32 tenons / ± 48 plates
@@ -90,7 +92,7 @@ def tables_quart(voc: "Vocab") -> dict:
     for v in range(-2 * PORTEE, 2 * PORTEE + 1):
         TX[voc(f"X:{v}")] = voc(f"Z:{v}")
         TZ[voc(f"Z:{v}")] = voc(f"X:{-v}")
-    tour = {"avant": "gauche", "gauche": "arrière", "arrière": "droite", "droite": "avant"}
+    tour = {"avant": "droite", "droite": "arrière", "arrière": "gauche", "gauche": "avant"}
     for o in ORIENTS:
         h, a = o.split("/")
         T[voc(f"O:{o}")] = voc(f"O:{tour.get(h, h)}/{tour.get(a, a)}")
@@ -193,7 +195,10 @@ def tables_points(voc: Vocab) -> dict:
             continue
         complet[i] = 0 < len(sn) <= SNAPS_MAX
         for j, s in enumerate(sn[:SNAPS_MAX]):
-            tok[i, j] = voc(f"N:{s['name']}")
+            mot_n = f"N:{s['name']}"
+            if mot_n not in voc.id:
+                continue
+            tok[i, j] = voc.id[mot_n]
             a = s["axis"] / (np.linalg.norm(s["axis"]) or 1)
             g = [0.0] * 5
             g[GENRES.index(s["kind"]) if s["kind"] in GENRES else 4] = 1.0
@@ -201,7 +206,8 @@ def tables_points(voc: Vocab) -> dict:
     return {"tok": tok, "geo": geo, "complet": complet}
 
 
-def construire(maxi: int | None = None, proc: int = 10) -> dict:
+def construire(maxi: int | None = None, proc: int = 10, sortie: Path = JEU) -> dict:
+    JEU = Path(sortie)
     fichiers = sorted(SEQ.glob("*.json"))[:maxi]
     idx = json.loads((ROOT / "data" / "omr" / "index.json").read_text())
     bh = sorted(s["num"] for s in idx if "brickheadz" in (s.get("theme") or "").lower())
@@ -244,4 +250,6 @@ def construire(maxi: int | None = None, proc: int = 10) -> dict:
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--max", type=int)
-    print(json.dumps(construire(a.parse_args().max), ensure_ascii=False, indent=1))
+    a.add_argument("--sortie", default=str(JEU), help="dossier du jeu (défaut : data/copilote/jeu_nouveau)")
+    x = a.parse_args()
+    print(json.dumps(construire(x.max, sortie=Path(x.sortie)), ensure_ascii=False, indent=1))

@@ -105,7 +105,7 @@ def graft(lib, base, H, banned):
     placed = [dict(p) for p in lib.figs[base]["placed"]]
     keep = np.ones(len(placed), bool)
     added, log = [], []
-    occ_base = lib.grid[base] >= 0
+    occ_cur = (lib.grid[base] >= 0).copy()
     for k, R in REGIONS.items():
         HR = H & R
         nHR = int(HR.sum())
@@ -114,11 +114,11 @@ def graft(lib, base, H, banned):
         def score(vx):
             if not len(vx):
                 return 1.0 if nHR == 0 else 0.0
-            inter = H[vx[:, 0], vx[:, 1], vx[:, 2]].sum()
-            return inter / max(1, len(vx) + nHR - HR[vx[:, 0], vx[:, 1], vx[:, 2]].sum())
+            inter = HR[vx[:, 0], vx[:, 1], vx[:, 2]].sum()
+            return inter / max(1, len(vx) + nHR - inter)
         cur = score(own_vx)
         rest_ids = [i for i in range(len(placed)) if keep[i] and i not in own_idx]
-        rest = occ_base.copy()
+        rest = occ_cur.copy()
         for i in own_idx:
             v = lib.vox[base][i]
             rest[v[:, 0], v[:, 1], v[:, 2]] = False
@@ -139,7 +139,7 @@ def graft(lib, base, H, banned):
             if best <= max(cur, empty) + 0.04:
                 break
             if ws_rest is None:
-                ws_rest = world_snaps([placed[i] for i in rest_ids])
+                ws_rest = world_snaps([placed[i] for i in rest_ids] + added)
             ws_mod = lib.module_snaps(j, k)
             for s_, d in shifts:
                 if s_ <= max(cur, empty) + 0.04:
@@ -157,6 +157,11 @@ def graft(lib, base, H, banned):
             s_, j, d, idx, n = choice
             for i in own_idx:
                 keep[i] = False
+                v = lib.vox[base][i]
+                occ_cur[v[:, 0], v[:, 1], v[:, 2]] = False
+            vx_new = shifted(lib.module(j, k)[1], d)
+            if len(vx_new):
+                occ_cur[vx_new[:, 0], vx_new[:, 1], vx_new[:, 2]] = True
             off = to_ldu(d)
             for i in idx:
                 p = lib.figs[j]["placed"][i]
@@ -167,6 +172,8 @@ def graft(lib, base, H, banned):
         elif empty > cur + 0.04 and own_idx and nHR == 0:
             for i in own_idx:
                 keep[i] = False
+                v = lib.vox[base][i]
+                occ_cur[v[:, 0], v[:, 1], v[:, 2]] = False
             log.append((k, "retiré", round(cur, 2), round(empty, 2), 0))
     return [p for p, k_ in zip(placed, keep) if k_] + added, log
 
@@ -227,7 +234,7 @@ def shape_metrics(ref_placed, placed, fiche):
             "sil_top": round(float(sil["top"]), 3), "front_acc": round(float(acc), 3)}
 
 
-def build(lib, fiches, t, real, version=2):
+def build(lib, fiches, t, real, version=2, do_repair=True):
     ft = fiches[t]
     ban = names(lib.figs[t])
     banned = {j for j in range(len(lib.figs)) if j == t or names(lib.figs[j]) & ban}
@@ -240,7 +247,9 @@ def build(lib, fiches, t, real, version=2):
     out = recolor({"placed": placed}, ft, real=real, keep_hidden=True)
     out = [{**p, "color": (15 if p["color"] == 16 else p["color"])} for p in out]      # comblement caché : blanc par défaut
     out = harmonize_hidden(out, real)
-    out, removed, _r = repair(out)                          # garantie : rien ne vole, rien ne se chevauche
+    removed = []
+    if do_repair:
+        out, removed, _r = repair(out)                          # garantie : rien ne vole, rien ne se chevauche
     return out, {"base": lib.figs[base]["set"], "grafts": log, "filled": nfill, "removed": len(removed)}
 
 
@@ -392,13 +401,14 @@ def audit():
         off = check(f["placed"])
         row["officiel"] = {"floating": len(off["floating"]), "collisions": len(off["collisions"])}
         for ver in (1, 2):
-            pl, info = build(lib, fiches, t, real, ver)
+            pl, info = build(lib, fiches, t, real, ver, do_repair=False)
             r = check(pl)
             row[f"v{ver}"] = {"floating": len(r["floating"]), "collisions": len(r["collisions"]), "parts": len(pl),
                               **shape_metrics(f["placed"], pl, fiches[t])}
             if ver == 2:
-                rp, removed, r2 = repair(pl)
+                rp, removed, _ = repair(pl)
                 rp = recolor({"placed": rp}, fiches[t], real=real)
+                r2 = check(rp)
                 row["v2r"] = {"floating": len(r2["floating"]), "collisions": len(r2["collisions"]), "parts": len(rp),
                               "removed": len(removed), **shape_metrics(f["placed"], rp, fiches[t])}
         rows.append(row)

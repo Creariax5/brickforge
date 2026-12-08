@@ -4,6 +4,8 @@ règles graduées en tenons et en plates, numéros des pièces, surbrillance, co
 Vues (repère de geom.py : on regarde la face du modèle depuis l'avant, −Z) :
   face, dos, droite (côté +X), gauche (côté −X), dessus (l'avant en bas de l'image), dessous, 3/4 (avant droit, d'en haut),
   3/4_dos (arrière gauche, d'en haut). Ou une caméra libre {az, el} (camera_basis).
+
+Bibliothèque, sans commande : importée par atelier.tools, atelier.compare et les a priori.
 """
 
 from __future__ import annotations
@@ -209,6 +211,8 @@ def _rulers(img, view, r, d, cu, cv_, s, verts):
 
 
 def montage(images, cols=2):
+    if not images:
+        raise ValueError("aucune image à assembler")
     h, w = images[0].shape[:2]
     rows = (len(images) + cols - 1) // cols
     out = np.full((rows * h, min(cols, len(images)) * w, 3), 255, np.uint8)

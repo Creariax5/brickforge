@@ -20,9 +20,12 @@ ROOT = RACINE
 def prepare(data: Path, val_frac=0.1, seed=0) -> Path:
     imgs = sorted((data / "images").glob("*.jpg"))
     scenes = sorted({p.stem.rsplit("_", 1)[0] for p in imgs})
+    if not scenes:
+        raise ValueError(f"aucune image .jpg trouvée dans {data / 'images'}")
     random.Random(seed).shuffle(scenes)
-    val = set(scenes[: max(1, int(len(scenes) * val_frac))])
-    tr = [str(p.resolve()) for p in imgs if p.stem.rsplit("_", 1)[0] not in val]
+    n_val = min(len(scenes) - 1, max(1, int(len(scenes) * val_frac))) if len(scenes) >= 2 else 0
+    val = set(scenes[:n_val]) if n_val else set(scenes)
+    tr = [str(p.resolve()) for p in imgs if p.stem.rsplit("_", 1)[0] not in val] or [str(p.resolve()) for p in imgs]
     va = [str(p.resolve()) for p in imgs if p.stem.rsplit("_", 1)[0] in val]
     (data / "train.txt").write_text("\n".join(tr) + "\n")
     (data / "val.txt").write_text("\n".join(va) + "\n")
@@ -41,9 +44,12 @@ def main():
     ap.add_argument("--model", default="yolo11s-seg.pt")
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--device", default="mps")
+    ap.add_argument("--device", default="auto")
     ap.add_argument("--name", default="pieces")
     a = ap.parse_args()
+    if a.device == "auto":
+        import torch
+        a.device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     yaml = prepare(a.data)
     from ultralytics import YOLO
     model = YOLO(a.model)

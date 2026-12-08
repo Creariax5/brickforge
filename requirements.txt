@@ -10,3 +10,10 @@ numba
 # copilote spatial (projets/copilote)
 torch
 matplotlib
+# Lab : pages du cahier (apps/lab/server.py)
+markdown
+# couleurs Lab (moteur/brickforge/from_mesh.py)
+scikit-image
+# optionnels, importés à la demande : détecteur (ultralytics), segmentation (mobile_sam, segment_anything)
+#   pip install ultralytics git+https://github.com/ChaoningZhang/MobileSAM git+https://github.com/facebookresearch/segment-anything
+# BrickAgent (paquet local) : pip install -e moteur/brickagent

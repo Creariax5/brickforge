@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -29,15 +28,15 @@ def base(part):
     return re.sub(r"(p[a-z]*\d.*|pat.*|pr\d.*)$", "", part) if re.match(r"^\d+[a-z]?p", part) else part
 
 
-SYM = {"3003", "3022", "3068b", "4032a", "4032", "3024", "3070b", "87580", "3062b", "4073", "6141", "98138", "3958", "3031", "2420",
-       "3005", "3062", "14769", "24246", "25269", "1745", "35480"}            # pièces dont un quart de tour ne change pas la place occupée
+SYM = {"3003", "3022", "3068b", "4032a", "4032", "3024", "3070b", "87580", "3062b", "4073", "6141", "98138", "3958", "3031",
+       "3005", "3062", "14769"}            # pièces invariantes par quart de tour autour de leur axe Y local
 
 
 def key(p, q=4):
-    """Pièce sans couleur ni impression, position arrondie à q LDU, orientation (ignorée pour les pièces symétriques)."""
+    """Pièce sans couleur ni impression, position arrondie à q LDU, orientation (spin autour de Y ignoré pour SYM)."""
     m = p["m"]
     b = base(p["part"])
-    rot = "sym" if b in SYM else tuple(int(round(v)) for v in m[3:])
+    rot = ("sym", tuple(int(round(v)) for v in (m[4], m[7], m[10]))) if b in SYM else tuple(int(round(v)) for v in m[3:])
     return (b, tuple(int(round(v / q)) for v in m[:3]), rot)
 
 
@@ -52,7 +51,7 @@ def aligned(f):
     hb = head_base(f)
     out = []
     for p in f["placed"]:
-        if hb is not None and p["m"][1] <= hb + 4:               # au niveau ou au-dessus du premier étage de 22885 : la tête
+        if hb is not None and p["m"][1] <= hb + 36:               # au niveau ou au-dessus du bas du 1er étage de 22885 (hauteur 40 LDU) : la tête
             q = dict(p)
             q["m"] = [p["m"][0], p["m"][1] - hb + HEAD_Y] + list(p["m"][2:])
             q["zone"] = "tete"
@@ -116,7 +115,10 @@ def main():
     summ["cases_figure_mediane"] = int(np.median([v.sum() for v in vox]))
     cells = [[int(i), int(j), int(k), round(float(occ[i, j, k]), 2)] for i, j, k in np.argwhere(occ >= 0.1)]
     out = {"pieces": rows, "cells": cells, "cx": F.CX, "cy": F.CY, "c0": F.C0, "n": n, "summary": summ}
-    (ROOT / "research" / "assets" / "16-skeleton.json").write_text(json.dumps(out))
+    assets_dir = ROOT / "research" / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    F.OUT.mkdir(parents=True, exist_ok=True)
+    (assets_dir / "16-skeleton.json").write_text(json.dumps(out))
     (F.OUT / "skeleton.json").write_text(json.dumps(summ, indent=1, ensure_ascii=False))
     print(json.dumps(summ, indent=1, ensure_ascii=False))
 

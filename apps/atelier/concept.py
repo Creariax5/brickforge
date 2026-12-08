@@ -5,6 +5,8 @@
 
 Clé : variable d'environnement GEMINI_API_KEY (jamais dans le dépôt). Modèle : GEMINI_IMAGE_MODEL
 (défaut : gemini-2.5-flash-image). Chaque appel est noté dans data/atelier/<modèle>/concepts.jsonl.
+
+Bibliothèque, sans commande : importée par atelier.tools (outil concept_generate).
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -40,7 +43,8 @@ def generate(m, source_img: Path, out_name: str, view: str | None = None, variat
     if variation:
         prompt += " " + variation.strip()
     data = source_img.read_bytes()
-    mime = "image/png" if source_img.suffix.lower() == ".png" else "image/jpeg"
+    ext_in = source_img.suffix.lower()
+    mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(ext_in, "image/jpeg")
     body = {"contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
             "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]}}
     req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -51,19 +55,25 @@ def generate(m, source_img: Path, out_name: str, view: str | None = None, variat
             res = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise ValueError(f"Gemini a refusé la demande ({e.code}) : {e.read()[:300].decode(errors='ignore')}") from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise ValueError(f"Gemini injoignable : {e}") from e
     img = None
+    mime_out = "image/png"
     text = []
-    for part in (res.get("candidates") or [{}])[0].get("content", {}).get("parts", []):
+    content = ((res.get("candidates") or [{}])[0].get("content") or {})
+    for part in content.get("parts") or []:
         inline = part.get("inlineData") or part.get("inline_data")
         if inline:
             img = base64.b64decode(inline["data"])
+            mime_out = inline.get("mimeType") or inline.get("mime_type") or "image/png"
         elif part.get("text"):
             text.append(part["text"])
     if img is None:
         raise ValueError("Gemini n'a pas renvoyé d'image" + (f" : {' '.join(text)[:300]}" if text else ""))
     d = m.dir / "images"
     d.mkdir(parents=True, exist_ok=True)
-    out = d / f"{out_name}.png"
+    ext_out = {"image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}.get(mime_out.lower(), ".png")
+    out = d / f"{out_name}{ext_out}"
     out.write_bytes(img)
     with open(m.dir / "concepts.jsonl", "a") as f:
         f.write(json.dumps({"time": datetime.now().isoformat(timespec="seconds"), "model": model, "source": source_img.name,

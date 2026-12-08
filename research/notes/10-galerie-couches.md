@@ -7,7 +7,7 @@ summary: Chaque BrickHeadz officielle à côté de ses deux constructions couche
 tags: brickheadz, galerie, construction
 live: galerie-bh
 cover: /research/assets/10-galerie/40377-1_0.png
-metrics: 101 figurines ; 101 / 101 montables ; volume 3D 0,77 (cible 3D) et 0,71 (cible fiche)
+metrics: Figurines=101 ; Montables=101 / 101 ; Volume 3D=0,77 (cible 3D) et 0,71 (cible fiche)
 ---
 
 Méthode et chiffres : note **09 · Focus BrickHeadz**, section « Étape 4 ». Ici, uniquement les images.

@@ -15,6 +15,8 @@ Conventions d'image attendues :
 - face : le sujet regarde l'objectif.
 
 Repère de la grille : i = largeur (x image du dessus), j = longueur (0 = tête), k = hauteur en plaques.
+
+Bibliothèque, sans commande : importée par pipeline, assemble, viewer et apps/lab/model3d.py.
 """
 
 from __future__ import annotations
@@ -74,6 +76,8 @@ def top_grid(top: View, min_fill: float = 0.5) -> TopGrid:
     occ = counts / (p * p) >= min_fill
     # Recadrer sur les cellules occupées
     ii, jj = np.nonzero(occ)
+    if not len(ii):
+        raise RuntimeError(f"vue de dessus : aucune case assez remplie (min_fill={min_fill})")
     occ = occ[ii.min():ii.max() + 1, jj.min():jj.max() + 1]
     return TopGrid(p=p, th=th, origin=origin, occ=occ, i0=int(i0 + ii.min()), j0=int(j0 + jj.min()))
 
@@ -114,6 +118,9 @@ class VoxelModel:
 
 
 def reconstruct(views: dict[str, View], profil_tete: str = "droite") -> VoxelModel:
+    missing = {"dessus", "profil", "face"} - views.keys()
+    if missing:
+        raise ValueError(f"vues obligatoires manquantes : {', '.join(sorted(missing))}")
     top = views["dessus"]
     g = top_grid(top)
     W, L = g.occ.shape
@@ -168,6 +175,7 @@ def _paint(color, filled, g: TopGrid, views, s_prof, s_face, profil_tete, n_colo
         return colors.sample(view.img_col, x, y, 0.15 / s, view.mask)
 
     prof, face, dos, dessous = (views.get(n) for n in ("profil", "face", "dos", "dessous"))
+    s_dos = W / (dos.bbox[2] - dos.bbox[0] + 1) if dos is not None else s_face
     pad = np.pad(filled, 1)
     for i, j, k in zip(*np.nonzero(filled)):
         ip, jp, kp = i + 1, j + 1, k + 1
@@ -180,7 +188,7 @@ def _paint(color, filled, g: TopGrid, views, s_prof, s_face, profil_tete, n_colo
         elif not pad[ip, jp - 1, kp]:                                 # avant (tête)
             c = side(face, 1 - (i + 0.5) / W, k, s_face)
         elif not pad[ip, jp + 1, kp]:                                 # arrière
-            c = side(dos, (i + 0.5) / W, k, s_face)
+            c = side(dos, (i + 0.5) / W, k, s_dos)
         elif not pad[ip, jp, kp - 1] and dessous is not None:         # dessous
             x0, y0, x1, y1 = dessous.bbox
             x = x1 - (i + 0.5) / W * (x1 - x0)                        # miroir gauche/droite
@@ -210,6 +218,8 @@ def _paint(color, filled, g: TopGrid, views, s_prof, s_face, profil_tete, n_colo
     raw = raw_f.astype(np.uint8)
 
     # Regroupement des teintes
+    if not has.any():
+        raise RuntimeError("aucune couleur échantillonnée sur les vues : vérifier le détourage")
     samples = raw[has].reshape(-1, 1, 3)
     lab = cv2.cvtColor(samples, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
     lab[:, 0] *= colors.L_WEIGHT

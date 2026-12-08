@@ -74,3 +74,6 @@ On simule 6 calibreurs de 250 votes, avec un « vrai » score caché par modèle
 ## Fichiers
 - Code : `calibrage/` (serveur, page, scores, choix des paires, ajout, juge, simulation).
 - Données (hors dépôt) : `data/calibrage/` ; les images de départ et leur manifeste sont dans `data/calibrage/seed/`.
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `calibrage/` (et `calibrage/README.md`) est maintenant `apps/calibrage/` (`apps/calibrage/README.md`).*

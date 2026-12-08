@@ -50,3 +50,6 @@ Claude garde le plan d'ensemble ; le copilote propose **où accrocher** chaque p
 1. **Rendre l'accroche unique** (toujours le même couple de points), puis relancer.
 2. Test du Mickey par complétion (top 5).
 3. Brancher le copilote dans l'Atelier (`suggest_placement`).
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `brickforge/copilote/` est maintenant `projets/copilote/` (paquet `copilote`).*

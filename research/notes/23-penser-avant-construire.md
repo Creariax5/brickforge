@@ -13,7 +13,7 @@ metrics: chef = reconnu à 70 % (v1 et v2), 91 pièces, 18 références ; test �
 Après la note 22, Florian trouve qu'on reste « à des milliers de km » des BrickHeadz officielles. Selon lui, il ne manque pas une technique : il manque la **créativité**, c'est-à-dire un processus de réflexion avant de poser une pièce. Qu'est-ce qui rend ce sujet unique ? Qu'est-ce qui le rend reconnaissable ? Comment un caricaturiste fait-il un portrait reconnaissable en trois traits ?
 
 On fait deux choses :
-1. **Une checklist de conception**, valable pour une BrickHeadz comme pour n'importe quel objet : [docs/checklist-conception.md](/docs/checklist-conception.md).
+1. **Une checklist de conception**, valable pour une BrickHeadz comme pour n'importe quel objet : [docs/checklist-conception.md](https://github.com/Creariax5/brickforge/blob/main/docs/checklist-conception.md).
 2. **Un essai sur un sujet neuf.** Le processus de réflexion est écrit sous chaque image.
 
 ## Diagnostic : ce qu'on faisait mal

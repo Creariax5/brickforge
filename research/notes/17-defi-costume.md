@@ -6,7 +6,7 @@ status: en cours
 cover: /research/assets/17-cover.jpg
 summary: À partir d'une seule image (homme en costume bleu marine, BrickHeadz générée par Gemini), construire la figurine la plus fidèle et la plus propre possible, en appliquant tout ce qu'on a appris. 121 pièces réelles, rien ne vole, aucune collision.
 tags: brickheadz, défi, construction, snot
-metrics: pièces = 121 (42 références) ; rien ne vole ; aucune collision ; squelette = Marty McFly (41611)
+metrics: Pièces=121 (42 références) ; Contrôle=rien ne vole, aucune collision ; Squelette=Marty McFly (41611)
 ---
 
 ## Le défi

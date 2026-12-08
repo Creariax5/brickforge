@@ -1,6 +1,8 @@
 """Outils de construction de l'Atelier : symétrie, couverture d'une face en tuiles ou plaques, remplissage d'un volume.
 
 Toutes les poses passent par le moteur (engine) : une pièce n'est gardée que si elle est reliée et sans collision.
+
+Bibliothèque, sans commande : importée par atelier.tools (outils mirror, cover, fill).
 """
 
 from __future__ import annotations
@@ -46,6 +48,8 @@ def _rotations():
 
 def _match_shape(va, vb):
     """Q, c tels que {va} = {Q vb + c} (Q parmi les 24 rotations du cube), ou None."""
+    if len(va) == 0 or len(vb) == 0:
+        return None
     ca = (va.min(0) + va.max(0)) / 2
     for Q in _rotations():
         w = vb @ Q.T
@@ -113,8 +117,11 @@ def cover(scene: engine.Scene, ids_scope, direction: str, kind: str, color: int,
         key = round(P[ax], 1)
         cell = tuple(int(round(P[a] / 20.0 * 2)) for a in others)          # en demi-tenons (pas d'un tenon = 2)
         planes.setdefault(key, {})[cell] = f["snap"]
-    sizes = sorted({(a, b) for (a, b) in lib if a <= max_size[0] and b <= max_size[1]} |
-                   {(b, a) for (a, b) in lib if a <= max_size[0] and b <= max_size[1]}, key=lambda s: -s[0] * s[1])
+    if len(max_size) != 2:
+        raise ValueError("max_size doit contenir 2 entiers [largeur, longueur]")
+    mw, mh = sorted((int(max_size[0]), int(max_size[1])))
+    sizes = sorted({(a, b) for (a, b) in lib if a <= mw and b <= mh} |
+                   {(b, a) for (a, b) in lib if a <= mw and b <= mh}, key=lambda s: -s[0] * s[1])
     added, parts = [], list(scene.parts)
     for key, cells in planes.items():
         free = dict(cells)
@@ -171,6 +178,7 @@ def fill_box(scene: engine.Scene, box: dict, color: int, new_id, bricks=True):
         if a[0] < a[1] and b[0] < b[1] and c[0] < c[1]:
             occ[a[0]:a[1], b[0]:b[1], c[0]:c[1]] = True
     added = []
+    cur_parts = list(scene.parts)
     sizes = sorted({(a, b) for (a, b) in PLATES} | {(b, a) for (a, b) in PLATES}, key=lambda s: -s[0] * s[1])
     k = 0
     while k < nk:
@@ -191,7 +199,16 @@ def fill_box(scene: engine.Scene, box: dict, color: int, new_id, bricks=True):
                     part = lib[key]
                     Rr = geom.orient() if _fits(part, w, h, geom.orient()) else geom.orient(avant="droite")
                     t = geom.pose_at(part, x0 + i, z0 + j, k0 + k, Rr)
-                    added.append({"id": new_id(), "part": part, "color": color, "m": geom.m_of(Rr, t)})
+                    cand = {"part": part, "color": color, "m": geom.m_of(Rr, t)}
+                    bx = engine._bbox_world(cand)
+                    if bx is not None:
+                        near = scene.near(bx)
+                        linked = {l[0] for l in scene.links_with(cand, near)}
+                        if any(engine.clash(cand, scene.parts[idx], idx in linked) for idx in near):
+                            continue
+                    p = {"id": new_id(), **cand}
+                    added.append(p)
+                    cur_parts.append(p)
                     occ[i:i + w, j:j + h, k:k + (3 if tall else 1)] = True
                     break
         k += 1
@@ -201,6 +218,3 @@ def fill_box(scene: engine.Scene, box: dict, color: int, new_id, bricks=True):
 def _fits(part, w, h, R):
     lo, hi = geom.world_body_box(part, R, np.zeros(3))
     return round((hi[0] - lo[0]) / 20) == w and round((hi[2] - lo[2]) / 20) == h
-
-
-_ = re

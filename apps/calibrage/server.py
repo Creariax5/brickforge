@@ -6,10 +6,13 @@ En ligne : voir apps/calibrage/README.md et deploy/calibrage/ (connexion Google,
 Avec CALIBRAGE_GOOGLE_CLIENT_ID défini, chaque calibreur se connecte avec Google (auth.py) ; sinon, simple pseudo.
 """
 import base64
-import json
+import binascii
+import hashlib
 import os
+import random
 import re
 import secrets
+import tempfile
 import time
 from pathlib import Path
 
@@ -26,15 +29,16 @@ auth.verifier_config()
 app = FastAPI(title="Brick Forge — calibrage du juge", docs_url=None, redoc_url=None, openapi_url=None)
 CACHE = scoring.Cache()
 
-SERVIES = """CREATE TABLE IF NOT EXISTS servies (
-    calibreur TEXT PRIMARY KEY, question TEXT, a TEXT, b TEXT, controle TEXT, le REAL, vue TEXT)"""
-
-
 def _con():
-    con = db.connecter()
-    con.execute(SERVIES)
-    db._colonne(con, "servies", "vue", "TEXT")
-    return con
+    return db.connecter()
+
+
+def _ecrire_atomique(dest: Path, octets: bytes):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+        tmp.write(octets)
+        nom_tmp = tmp.name
+    os.replace(nom_tmp, dest)
 
 
 def _calibreur(con, jeton):
@@ -136,9 +140,9 @@ def connexion():
 
 def _page_refus(email):
     return HTMLResponse(
-        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css">'
+        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../static/style.css">'
         '<section><h1>Accès pas encore ouvert</h1><p>Le compte <b>' + escape(email) + '</b> n\'a pas encore accès au calibrage. '
-        'Envoie cette adresse à Florian pour qu\'il l\'ajoute.</p><p><a href="/auth/deconnexion">Changer de compte</a></p></section>',
+        'Envoie cette adresse à Florian pour qu\'il l\'ajoute.</p><p><a href="../../auth/deconnexion">Changer de compte</a></p></section>',
         status_code=403)
 
 
@@ -161,16 +165,17 @@ def connexion_retour(request: Request, code: str = "", state: str = ""):
 
 
 @app.get("/auth/deconnexion")
+@app.post("/auth/deconnexion")
 def deconnexion():
-    rep = RedirectResponse("../")
-    rep.delete_cookie(auth.COOKIE)
+    rep = RedirectResponse("../", status_code=303)
+    rep.delete_cookie(auth.COOKIE, httponly=True, secure=True, samesite="lax")
     return rep
 
 
 @app.get("/static/{nom}")
 def statique(nom: str):
-    f = STATIQUE / nom
-    if not re.fullmatch(r"[\w.-]+", nom) or not f.is_file():
+    f = (STATIQUE / nom).resolve()
+    if not re.fullmatch(r"\w[\w.-]*", nom) or f.parent != STATIQUE.resolve() or not f.is_file():
         raise HTTPException(404)
     return FileResponse(f)
 
@@ -178,10 +183,10 @@ def statique(nom: str):
 @app.get("/img/{nom}")
 def image(nom: str, request: Request):
     auth.exiger(request, "testeur")
-    f = config.IMAGES / nom
-    if not re.fullmatch(r"[\w.-]+", nom) or not f.is_file():
+    f = (config.IMAGES / nom).resolve()
+    if not re.fullmatch(r"\w[\w.-]*", nom) or f.parent != config.IMAGES.resolve() or not f.is_file():
         raise HTTPException(404)
-    return FileResponse(f, headers={"Cache-Control": "public, max-age=86400"})
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=0, must-revalidate"})
 
 
 @app.post("/api/calibreur")
@@ -208,19 +213,34 @@ def voter(request: Request, corps: dict = Body(...)):
     choix = corps.get("choix")
     if choix not in ("a", "b", "egal"):
         raise HTTPException(400, "choix : a, b ou egal")
+    try:
+        t = int(corps.get("temps_ms") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "temps_ms invalide")
     con = _con()
     try:
         jeton = _jeton(con, request, corps.get("jeton"))
         _calibreur(con, jeton)
-        s = con.execute("SELECT * FROM servies WHERE calibreur=?", (jeton,)).fetchone()
-        if not s or s["a"] != corps.get("a") or s["b"] != corps.get("b"):
+        q_req = corps.get("question")
+        if q_req is not None:
+            s = con.execute(
+                "DELETE FROM servies WHERE calibreur=? AND a=? AND b=? AND question=? RETURNING *",
+                (jeton, corps.get("a"), corps.get("b"), q_req),
+            ).fetchone()
+        else:
+            s = con.execute(
+                "DELETE FROM servies WHERE calibreur=? AND a=? AND b=? RETURNING *",
+                (jeton, corps.get("a"), corps.get("b")),
+            ).fetchone()
+        if not s:
             raise HTTPException(409, "cette paire n'est plus celle qui t'a été servie")
-        t = int(corps.get("temps_ms") or 0)
+        maintenant = time.time()
+        serveur_ms = max(0, int((maintenant - (s["le"] or maintenant)) * 1000))
+        t_eff = min(t, serveur_ms) if t > 0 else serveur_ms
         con.execute(
             "INSERT INTO votes(calibreur, question, a, b, choix, temps_ms, controle, trop_rapide, le, vue) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (jeton, s["question"], s["a"], s["b"], choix, t, s["controle"], int(0 < t < config.TEMPS_MIN_MS), time.time(), s["vue"]),
+            (jeton, s["question"], s["a"], s["b"], choix, t_eff, s["controle"], int(t_eff < config.TEMPS_MIN_MS), maintenant, s["vue"]),
         )
-        con.execute("DELETE FROM servies WHERE calibreur=?", (jeton,))
         con.commit()
         return {"paire": _servir(con, jeton), "votes": _compteur(con, jeton)}
     finally:
@@ -265,22 +285,37 @@ def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str =
     """corps : {elements: [{id, type, sujet?, parent?, meta?, famille?, actif?, image_base64?, extension?}]}
     Sans image_base64, seules les informations changent (par exemple actif : 0 pour désactiver) ; l'image reste."""
     _admin(x_cle_admin, request)
-    ajoutes = []
+    items = corps.get("elements", [])
+    if not isinstance(items, list):
+        raise HTTPException(400, "elements doit être une liste")
+    prepares = []
     with db.session() as con:
-        for e in corps.get("elements", []):
-            # pas d'id « . » ni « .. », extension connue : le fichier reste dans IMAGES
-            if not re.fullmatch(r"\w[\w.-]*", e["id"]):
+        for e in items:
+            if not isinstance(e, dict) or "id" not in e or "type" not in e:
+                raise HTTPException(400, "élément incomplet (id et type requis)")
+            if not isinstance(e["id"], str) or not re.fullmatch(r"\w[\w.-]*", e["id"]):
                 raise HTTPException(400, f"id invalide : {e['id']}")
-            if e.get("extension", "png") not in EXTENSIONS:
-                raise HTTPException(400, f"extension invalide : {e.get('extension')}")
+            ext = e.get("extension", "png")
+            if ext not in EXTENSIONS:
+                raise HTTPException(400, f"extension invalide : {ext}")
             if e.get("image_base64"):
-                nom = f"{e['id']}.{e.get('extension', 'png')}"
-                (config.IMAGES / nom).write_bytes(base64.b64decode(e["image_base64"]))
+                try:
+                    octets = base64.b64decode(e["image_base64"], validate=True)
+                except (ValueError, binascii.Error):
+                    raise HTTPException(400, f"image_base64 invalide pour {e['id']}")
+                nom = f"{e['id']}.{ext}"
             else:
                 r = con.execute("SELECT image FROM elements WHERE id=?", (e["id"],)).fetchone()
                 if not r:
                     raise HTTPException(400, f"nouvel élément sans image : {e['id']}")
+                octets = None
                 nom = r["image"]
+            prepares.append((e, nom, octets))
+        for _, nom, octets in prepares:
+            if octets is not None:
+                _ecrire_atomique(config.IMAGES / nom, octets)
+        ajoutes = []
+        for e, nom, _ in prepares:
             db.ajouter_element(con, e["id"], nom, e["type"], e.get("sujet"), e.get("parent"), e.get("meta"),
                                actif=bool(e.get("actif", True)), famille=e.get("famille"))
             ajoutes.append(e["id"])
@@ -291,16 +326,29 @@ def admin_elements(request: Request, corps: dict = Body(...), x_cle_admin: str =
 def admin_vues(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
     """corps : {vues: [{element, vue, image_base64}]} — autres rendus d'éléments déjà présents."""
     _admin(x_cle_admin, request)
-    ajoutees = []
+    items = corps.get("vues", [])
+    if not isinstance(items, list):
+        raise HTTPException(400, "vues doit être une liste")
+    prepares = []
     with db.session() as con:
         connus = {r["id"] for r in con.execute("SELECT id FROM elements")}
-        for v in corps.get("vues", []):
+        for v in items:
+            if not isinstance(v, dict) or not {"element", "vue", "image_base64"} <= v.keys():
+                raise HTTPException(400, "vue incomplète (element, vue, image_base64 requis)")
             if v["element"] not in connus:
                 raise HTTPException(400, f"élément inconnu : {v['element']}")
-            if not re.fullmatch(r"[\w/.-]+", v["vue"]) or v["vue"] == config.VUE_DEFAUT:
+            if not isinstance(v["vue"], str) or not re.fullmatch(r"\w[\w/.-]*", v["vue"]) or ".." in v["vue"] or v["vue"] == config.VUE_DEFAUT:
                 raise HTTPException(400, f"vue invalide : {v['vue']}")
+            try:
+                octets = base64.b64decode(v["image_base64"], validate=True)
+            except (ValueError, binascii.Error):
+                raise HTTPException(400, f"image_base64 invalide pour {v['element']}/{v['vue']}")
             nom = f"{v['element']}__{v['vue'].replace('/', '-')}.png"
-            (config.IMAGES / nom).write_bytes(base64.b64decode(v["image_base64"]))
+            prepares.append((v, nom, octets))
+        for _, nom, octets in prepares:
+            _ecrire_atomique(config.IMAGES / nom, octets)
+        ajoutees = []
+        for v, nom, _ in prepares:
             db.ajouter_vue(con, v["element"], v["vue"], nom)
             ajoutees.append([v["element"], v["vue"]])
     return {"ajoutees": ajoutees}
@@ -330,11 +378,15 @@ def admin_paires(request: Request, n: int = 50, x_cle_admin: str = Header("")):
         con.close()
     out = []
     for (q, a, b), (g, poids) in sorted(r["majorite"].items(), key=lambda kv: -kv[1][1]):
+        if len(out) >= max(0, n):
+            break
+        if q not in config.QUESTIONS or a not in els or b not in els:
+            continue
+        if random.random() < 0.5:
+            a, b = b, a
         sujet = els[a]["sujet"] or els[b]["sujet"] or ""
         out.append({"question": q, "texte": config.QUESTIONS[q]["texte"].format(sujet=sujet),
                     "a": a, "b": b, "image_a": els[a]["image"], "image_b": els[b]["image"]})
-        if len(out) >= n:
-            break
     return {"paires": out, "deja_jugees": len(deja)}
 
 
@@ -342,24 +394,43 @@ def admin_paires(request: Request, n: int = 50, x_cle_admin: str = Header("")):
 def admin_juge(request: Request, corps: dict = Body(...), x_cle_admin: str = Header("")):
     """corps : {juge, votes: [{question, a, b, choix, detail?}]}"""
     _admin(x_cle_admin, request, "lecteur")
+    juge = corps.get("juge")
+    votes = corps.get("votes", [])
+    if not juge or not isinstance(juge, str) or not isinstance(votes, list):
+        raise HTTPException(400, "juge et votes requis")
+    for v in votes:
+        if not isinstance(v, dict) or not {"question", "a", "b", "choix"} <= v.keys() or v["choix"] not in ("a", "b", "egal"):
+            raise HTTPException(400, "vote juge invalide")
     with db.session() as con:
-        for v in corps.get("votes", []):
+        for v in votes:
             con.execute("INSERT INTO votes_juge(juge, question, a, b, choix, detail, le) VALUES (?,?,?,?,?,?,?)",
-                        (corps["juge"], v["question"], v["a"], v["b"], v["choix"], v.get("detail"), time.time()))
+                        (juge, v["question"], v["a"], v["b"], v["choix"], v.get("detail"), time.time()))
     return {"ok": True}
 
 
 @app.get("/api/admin/export")
 def admin_export(request: Request, x_cle_admin: str = Header("")):
-    """Toute la base, sans les emails : de quoi refaire les scores ou entraîner un modèle de préférence."""
-    _admin(x_cle_admin, request, "lecteur")
+    """Toute la base, sans les emails ni les jetons de session : de quoi refaire les scores ou entraîner un modèle."""
+    if auth.active():
+        _admin(x_cle_admin, request, "lecteur")
+    elif config.CLE_ADMIN and x_cle_admin:
+        _admin(x_cle_admin, request, "lecteur")
     con = _con()
     try:
+        # pseudonyme stable des calibreurs pour ne pas exposer leurs jetons locaux
+        alias = lambda cid: hashlib.sha256(cid.encode()).hexdigest()[:12]
+        votes_out = []
+        for r in con.execute("SELECT * FROM votes"):
+            d = dict(r)
+            d["calibreur"] = alias(d["calibreur"])
+            votes_out.append(d)
         return JSONResponse({
             "elements": [dict(r) for r in con.execute("SELECT * FROM elements")],
-            "votes": [dict(r) for r in con.execute("SELECT * FROM votes")],
+            "vues": [dict(r) for r in con.execute("SELECT * FROM vues")],
+            "votes": votes_out,
             "votes_juge": [dict(r) for r in con.execute("SELECT * FROM votes_juge")],
-            "calibreurs": [{"id": r["id"], "pseudo": r["pseudo"], "cree_le": r["cree_le"]} for r in con.execute("SELECT * FROM calibreurs")],
+            "calibreurs": [{"id": alias(r["id"]), "pseudo": r["pseudo"], "cree_le": r["cree_le"]}
+                           for r in con.execute("SELECT * FROM calibreurs")],
         })
     finally:
         con.close()

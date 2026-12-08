@@ -46,30 +46,38 @@ def _feuilles(texte: str) -> list[tuple[str, np.ndarray, str]]:
 
 def evaluer(chemin: Path) -> dict:
     from bricknet.collision import colliding_pairs
-    from bricknet.data import load_catalog
+    from bricknet.data import load_aliases, load_catalog
     from bricknet.graph import parse_ldr
     from brickagent.model import Placed
     from brickagent.physics import _simulate
 
     cat = load_catalog()
+    aliases = load_aliases()
     feuilles = _feuilles(chemin.read_text(errors="replace"))
-    tiges = [re.sub(r"\.dat$", "", p.lower().replace("\\", "/").split("/")[-1]) for _, _, p in feuilles]
-    tiges = [{"3023": "3023b"}.get(t, t) for t in tiges]
+    tiges, poses_bn = [], []
+    for _, mat, p in feuilles:
+        t = re.sub(r"\.dat$", "", p.lower().replace("\\", "/").split("/")[-1])
+        m_bn = mat
+        if t not in cat.stem_to_id and t in aliases:
+            t, wrap = aliases[t]
+            m_bn = mat @ wrap
+        tiges.append(t)
+        poses_bn.append(m_bn)
     connues = [i for i, t in enumerate(tiges) if t in cat.stem_to_id]
     r = {"fichier": str(chemin), "pieces": len(feuilles), "inconnues_bricknet": sorted({tiges[i] for i in range(len(tiges)) if i not in set(connues)})}
-    lignes = [" ".join(["1", feuilles[i][0], *[f"{x:.6f}" for x in [*feuilles[i][1][:3, 3], *feuilles[i][1][:3, :3].ravel()]], tiges[i] + ".dat"]) for i in connues]
+    lignes = [" ".join(["1", feuilles[i][0], *[f"{x:.6f}" for x in [*poses_bn[i][:3, 3], *poses_bn[i][:3, :3].ravel()]], tiges[i] + ".dat"]) for i in connues]
     g = parse_ldr("0 x\n" + "\n".join(lignes) + "\n")
     r["blocs"] = len(g.components)
     r["collisions_bricknet"] = len(colliding_pairs(g.part_ids, g.transforms) or [])
     placees = [Placed(tiges[i], int(feuilles[i][0]) if feuilles[i][0].isdigit() else 16,
-                      tuple(feuilles[i][1][:3, :3].ravel()), tuple(feuilles[i][1][:3, 3]), (str(i),)) for i in connues]
+                      tuple(poses_bn[i][:3, :3].ravel()), tuple(poses_bn[i][:3, 3]), (str(i),)) for i in connues]
     try:
         mouv, *_ = _simulate(placees, g.components, max_displacement=3.0)
         r["blocs_qui_tombent"] = int((mouv > 3.0).sum())
     except Exception as e:  # pièce sans forme de collision, etc.
         r["blocs_qui_tombent"] = f"non simulé : {e}"[:120]
     from brickforge import buildcheck
-    bc = buildcheck.check([{"part": p if p.lower().endswith(".dat") else p + ".dat", "color": c,
+    bc = buildcheck.check([{"part": p.lower() if p.lower().endswith(".dat") else p.lower() + ".dat", "color": c,
                             "m": [*m[:3, 3].tolist(), *m[:3, :3].ravel().tolist()]} for c, m, p in feuilles])
     r["buildcheck"] = {"ok": bc["ok"], "volent": len(bc["floating"]), "collisions": len(bc["collisions"]), "sans_accroche": bc["no_snap"][:8]}
     return r
@@ -89,6 +97,7 @@ def main():
         print(json.dumps(res[-1], ensure_ascii=False), flush=True)
     if a.json:
         a.json.write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    return 1 if any("erreur" in r for r in res) else 0
 
 
 if __name__ == "__main__":

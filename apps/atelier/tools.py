@@ -9,6 +9,8 @@ Sélection de pièces (paramètre `select`, un dict ; les critères se cumulent)
   {"box": {"x": [0, 2], "z": [-1, 1], "k": [30, 40]}}   (pièces dont le centre est dans la boîte, en tenons / plates)
   {"visible": true}  (pièces visibles de l'extérieur, sous 7 angles ; false : les pièces cachées)
   {"all": true}
+
+Bibliothèque, sans commande : importée par atelier.server et les scripts ; essai : .venv/bin/python -m atelier.selftest
 """
 
 from __future__ import annotations
@@ -71,21 +73,39 @@ def _ids_expr(expr) -> set:
     return out
 
 
+_SELECT_KEYS = {"ids", "group", "part", "color", "visible", "box", "all"}
+
+
 def select_ids(parts, select) -> list[str]:
     if not select:
         raise ValueError("sélection vide : précise ids, group, part, color, box ou all")
     if isinstance(select, str):
         select = json.loads(select) if select.strip().startswith("{") else {"ids": select}
+    if not isinstance(select, dict):
+        raise ValueError("select doit être un dictionnaire ou une liste d'ids")
+    bad_keys = set(select) - _SELECT_KEYS
+    if bad_keys:
+        raise ValueError(f"clé(s) de sélection inconnue(s) : {', '.join(sorted(bad_keys))} "
+                         f"(attendues : {', '.join(sorted(_SELECT_KEYS))})")
+    active = [k for k in select if k != "all" and select[k] is not None]
+    if not active and select.get("all") is not True:
+        raise ValueError("sélection vide : précise ids, group, part, color, visible, box ou all=true")
     keep = list(parts)
     if select.get("ids") is not None:
-        want = _ids_expr(select["ids"])
+        raw_ids = select["ids"]
+        want = _ids_expr(raw_ids)
         missing = want - {p["id"] for p in parts}
-        if missing and not any(re.fullmatch(r"p?\d+\s*-\s*p?\d+", s) for s in str(select["ids"]).split(",")):
+        raw_items = [str(x).strip() for x in raw_ids] if isinstance(raw_ids, (list, tuple)) else [s.strip() for s in str(raw_ids).split(",")]
+        if missing and not any(re.fullmatch(r"p?\d+\s*-\s*p?\d+", s) for s in raw_items):
             raise ValueError(f"pièces inconnues : {', '.join(sorted(missing))}")
         keep = [p for p in keep if p["id"] in want]
-    if select.get("group"):
+    if "group" in select and select["group"] is not None:
+        if not select["group"]:
+            raise ValueError("group ne peut pas être vide")
         keep = [p for p in keep if p.get("group") == select["group"]]
-    if select.get("part"):
+    if "part" in select and select["part"] is not None:
+        if not str(select["part"]).strip():
+            raise ValueError("part ne peut pas être vide")
         keep = [p for p in keep if p["part"] == str(select["part"])]
     if select.get("color") is not None:
         c = colors.resolve(select["color"])
@@ -170,7 +190,7 @@ def official_search(query: str = "", limit: int = 20) -> dict:
     q = geom.norm(query)
     out = [{"id": f"{f['num']}:{f['fig']}", "set": f["set"], "figurine": f"{f['fig'] + 1}/{f.get('nfigs', 1)}",
             "pièces": len(f["placed"]), "année": f.get("year")}
-           for f in figs if not q or q in geom.norm(f["set"]) or q in f["num"]]
+           for f in figs if not q or q in geom.norm(f["set"]) or q in geom.norm(f["num"])]
     return {"officielles": out[:limit], "total": len(out),
             "note": "id = « set:n° de figurine » (0 = première). model_open('official:<id>') l'importe."}
 
@@ -197,14 +217,19 @@ def model_open(source: str, name: str | None = None, overwrite: bool = False) ->
         parts = [{"part": p["part"], "color": int(p.get("color", 71)), "m": [float(v) for v in p["m"]]} for p in f["placed"]]
         name = name or re.sub(r"[^a-z0-9]+", "-", geom.norm(f"{f['set']}-{f['fig'] + 1}"))[:50].strip("-")
     elif kind == "sandbox":
-        doc = json.loads((SANDBOX / f"{ref}.json").read_text())
+        if not re.fullmatch(r"[\w-][\w.-]*", ref):                 # pas de chemin : rien hors du bac à sable
+            raise ValueError(f"création du bac à sable invalide : {ref}")
+        f = SANDBOX / f"{ref}.json"
+        if not f.exists():
+            raise ValueError(f"création inconnue dans le bac à sable : {ref}")
+        doc = json.loads(f.read_text())
         parts = [{"part": p["part"], "color": int(p.get("color", 71)), "m": [float(v) for v in p["m"]]} for p in doc["parts"]]
-        name = name or f"{ref}-atelier"
+        name = name or re.sub(r"[^a-z0-9_]+", "-", ref.lower())[:50].strip("-") + "-atelier"
     elif kind == "ldr":
         from lab.sandbox_api import parse_ldr
         path = Path(ref)
         parts = parse_ldr(path.read_text(errors="ignore"))
-        name = name or re.sub(r"[^a-z0-9]+", "-", path.stem.lower())[:50]
+        name = name or re.sub(r"[^a-z0-9]+", "-", path.stem.lower())[:50].strip("-")
     else:
         raise ValueError("source inconnue : atelier:, official:, sandbox:, ldr:")
     if not parts:
@@ -252,19 +277,32 @@ def model_history(model: str | None = None, limit: int = 20) -> dict:
             "journal": [{"v": x["version"], "action": x["action"], "params": x["params"]} for x in lines[-limit:]]}
 
 
-def model_goto(version: int, model: str | None = None) -> dict:
+def model_goto(version: int, model: str | None = None, _action: str = "model_goto") -> dict:
     """Revient à une version (crée une nouvelle version identique : rien n'est perdu)."""
     m = _current(model)
     m.guard()
     rec = m.load_version(int(version))
-    res = m.commit("model_goto", {"version": int(version)}, rec["parts"], touched=None)
+    res = m.commit(_action, {"version": int(version)}, rec["parts"], touched=None)
     return _scene_result(m, res, {"retour_à": f"v{version}", "changements": diff(m.load_version(res["version"] - 1)["parts"],
                                                                                    rec["parts"])})
 
 
 def model_undo(steps: int = 1, model: str | None = None) -> dict:
+    """Annule les dernières actions. Une version créée par une annulation renvoie à la version qu'elle rétablit :
+    deux annulations de suite reculent de deux actions (au lieu de rétablir ce qu'on vient d'annuler)."""
     m = _current(model)
-    return model_goto(max(0, m.version - int(steps)), m.name)
+    n_steps = int(steps)
+    if n_steps <= 0:
+        return model_summary(m.name)
+    v = m.version
+    for _ in range(n_steps):
+        while v > 1:                                       # v1 : première version (création)
+            rec = m.load_version(v)
+            if rec["action"] != "model_undo":
+                break
+            v = int(rec["params"]["version"])
+        v = max(1, v - 1)
+    return model_goto(v, m.name, _action="model_undo")
 
 
 def model_mark(label: str, model: str | None = None) -> dict:
@@ -282,6 +320,8 @@ def model_diff(a: int, b: int | None = None, model: str | None = None) -> dict:
 
 
 def model_export(fmt: str = "ldr", model: str | None = None) -> dict:
+    if fmt not in ("ldr", "json"):
+        raise ValueError(f"format d'export inconnu « {fmt} » (attendu : ldr ou json)")
     m = _current(model)
     out = m.dir / "export"
     out.mkdir(exist_ok=True)
@@ -354,8 +394,9 @@ def color_find(query: str, part: str | None = None) -> dict:
     among = None
     if part:
         among = [c for c in (catalog.info(str(part)) or {}).get("colors", []) if c in colors.LD]
-    if str(query).startswith("#") and among:
-        c = colors.nearest_hex(query, among)
+    s = str(query).strip()
+    if re.fullmatch(r"#?[0-9A-Fa-f]{6}", s) and among:
+        c = colors.nearest_hex(s, among)
     else:
         c = colors.resolve(query)
         if among and c not in among:
@@ -462,7 +503,7 @@ def attach(part: str, color, to: str, my_snap: str | None = None, option: int | 
     m.guard()
     sc = m.scene()
     code = colors.resolve(color)
-    want = 200 if (haut or avant) else 12
+    want = 200 if (haut or avant) else max(12, int(option) + 1 if option is not None else 12)
     cands = engine.attach_candidates(sc, str(part), code, to, my_snap, spin=spin, want=want, slide=float(slide or 0))
     if haut or avant:                                   # orientation voulue : on ne garde que les poses qui la respectent
         wh = geom.dir_name(geom.dir_vec(haut)) if haut else None
@@ -503,15 +544,17 @@ def attach(part: str, color, to: str, my_snap: str | None = None, option: int | 
 
 
 def _occupant(sc: engine.Scene, to: str) -> str | None:
-    """Pièce déjà accrochée sur le point `to`, s'il y en a une."""
+    """Pièce déjà accrochée sur le point `to`, s'il y en a une (une barre glissante peut porter plusieurs clips)."""
     pid, _, sname = to.partition(".")
     i = sc.index[pid]
     tp = sc.parts[i]
     j = next(n for n, s in enumerate(engine.named_snaps(tp["part"])) if s["name"].lower() == sname.lower())
     _, pos, ax, raw = sc.wsnaps(tp)[j]
+    if raw.get("slide"):
+        return None
     for k in sc.near((pos - 1, pos + 1), margin=24, exclude={i}):
         for _, p2, a2, r2 in sc.wsnaps(sc.parts[k]):
-            if np.abs(p2 - pos).max() < 30 and engine._match(pos, ax, raw, p2, a2, r2):
+            if np.abs(p2 - pos).max() < max(30.0, raw["len"] + r2["len"] + engine.POS_TOL) and engine._match(pos, ax, raw, p2, a2, r2):
                 return sc.parts[k]["id"]
     return None
 
@@ -629,6 +672,8 @@ def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = Non
     if pivot:
         P = np.array([pivot.get("x", 0) * 20, -pivot.get("k", 0) * 8, pivot.get("z", 0) * 20])
     else:
+        if not sel:
+            raise ValueError("aucune pièce sélectionnée")
         bx = [geom.world_body_box(p["part"], *geom.Rt(p["m"])) for p in sel]
         P = (np.min([b[0] for b in bx], 0) + np.max([b[1] for b in bx], 0)) / 2
     Q = geom.rot_axis(geom.dir_vec(axis), deg)           # LDraw est direct : anti-horaire vu depuis le bout de l'axe
@@ -683,7 +728,11 @@ def replace(select, part: str, model: str | None = None) -> dict:
     def fn(p):
         p["part"] = str(part)
         return p
-    return _apply(m, ids, fn, "replace", {"select": select, "part": str(part)})
+    out = _apply(m, ids, fn, "replace", {"select": select, "part": str(part)})
+    warns = sorted({w for p in m.parts if p["id"] in ids for w in [_color_ok(str(part), p["color"])] if w})
+    if warns:
+        out["couleur"] = warns[:5]
+    return out
 
 
 def set_group(select, group: str | None = None, note: str | None = None, model: str | None = None) -> dict:
@@ -699,9 +748,8 @@ def set_group(select, group: str | None = None, note: str | None = None, model: 
             p["note"] = note
         return p
     new = [fn(dict(p)) if p["id"] in ids else p for p in m.parts]
-    m.state["parts"] = new
-    m.save_state()
-    return {"pièces": len(ids), "group": group, "note": note}
+    res = m.commit("set_group", {"select": select, "group": group, "note": note}, new, touched=[])
+    return _scene_result(m, res, {"pièces": len(ids), "group": group, "note": note})
 
 
 # ==================================================================== contrôle et vues
@@ -734,12 +782,14 @@ def render(views=("face", "droite", "dessus", "3/4"), highlight=None, labels=Non
     parts = m.parts
     if isinstance(views, str):
         views = [v.strip() for v in views.split(",") if v.strip()]
+    if not views:
+        raise ValueError("aucune vue demandée")
     shown = parts
     if only:
         keep = set(select_ids(parts, only))
         shown = [p for p in parts if p["id"] in keep]
     if cut_k is not None:
-        shown = [p for p in shown if geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1][1] > -cut_k * 8 - 0.5]
+        shown = [p for p in shown if geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1][1] > -cut_k * 8 + 0.5]
     hl = set(select_ids(parts, highlight)) if highlight else None
     lab = True if labels is True else (set(select_ids(parts, labels)) if labels else None)
     ims, vis = [], {}
@@ -827,7 +877,7 @@ def concept_generate(source: str, out_name: str | None = None, view: str | None 
         src = Path(source).expanduser()
         if not src.exists():
             raise ValueError(f"source inconnue : {source}")
-    out_name = out_name or f"concept-{view or 'principal'}-{len(m.state.get('images', {})) + 1}"
+    out_name = images.safe_name(out_name or f"concept-{view or 'principal'}-{len(m.state.get('images', {})) + 1}")
     res = concept.generate(m, src, out_name, view, variation)
     images.register(m, res["fichier"], out_name, "inspiration")
     res["image"] = res["fichier"]
@@ -883,14 +933,22 @@ def cover(select=None, direction: str = "haut", kind: str = "tuiles", color="gri
     m.guard()
     ids = select_ids(m.parts, select) if select else [p["id"] for p in m.parts]
     code = colors.resolve(color)
-    added, left = build.cover(m.scene(), ids, direction, "tuiles" if kind.startswith("tuile") else "plaques", code,
+    k_norm = str(kind).strip().lower()
+    if k_norm in ("tuile", "tuiles"):
+        k_norm = "tuiles"
+    elif k_norm in ("plaque", "plaques"):
+        k_norm = "plaques"
+    else:
+        raise ValueError(f"kind inconnu « {kind} » (attendu : tuiles ou plaques)")
+    added, left = build.cover(m.scene(), ids, direction, k_norm, code,
                               m.new_id, tuple(max_size))
     if group:
         for p in added:
             p["group"] = group
     if not added:
         return {"résumé": "aucun tenon libre à couvrir dans cette direction", "restés_libres": left[:20]}
-    res = m.commit("cover", {"select": select, "direction": direction, "kind": kind, "color": code}, m.parts + added,
+    res = m.commit("cover", {"select": select, "direction": direction, "kind": k_norm, "color": code,
+                             "max_size": list(max_size), "group": group}, m.parts + added,
                    touched=[p["id"] for p in added])
     return _scene_result(m, res, {"ajoutées": [f"{p['id']} {p['part']}" for p in added], "restés_libres": left[:20]})
 
@@ -900,13 +958,14 @@ def fill(box: dict, color="gris clair", bricks: bool = True, group: str | None =
     from atelier import build
     m = _current(model)
     m.guard()
-    added = build.fill_box(m.scene(), box, colors.resolve(color), m.new_id, bricks)
+    code = colors.resolve(color)
+    added = build.fill_box(m.scene(), box, code, m.new_id, bricks)
     if group:
         for p in added:
             p["group"] = group
     if not added:
         return {"résumé": "la boîte est déjà pleine"}
-    res = m.commit("fill", {"box": box, "color": colors.resolve(color), "bricks": bricks}, m.parts + added,
+    res = m.commit("fill", {"box": box, "color": code, "bricks": bricks, "group": group}, m.parts + added,
                    touched=[p["id"] for p in added])
     return _scene_result(m, res, {"ajoutées": len(added)})
 
@@ -977,25 +1036,26 @@ def prior_insert(module: str, recolor: dict | None = None, dx: float = 0, dz: fl
     m.guard()
     ps, mod, dy = BH.aligned_module(module, m.parts, dx, dz, dk, m.state.get("head_y"))
     cmap = {colors.resolve(a): colors.resolve(b) for a, b in (recolor or {}).items()}
-    new, recolored = [], []
+    new, recolored, twin_ids = [], [], set()
     base = [dict(p) for p in m.parts]
     for p in ps:
         col = cmap.get(p["color"], p["color"])
         twin = next((q for q in base if engine.same(q, p)), None)
         if twin is not None:                               # déjà là (structure du squelette) : on prend sa couleur
+            twin_ids.add(twin["id"])
             if twin["color"] != col:
                 twin["color"] = col
                 recolored.append(twin["id"])
             continue
         new.append({"id": m.new_id(), "part": p["part"], "color": col, "m": p["m"], "group": group or mod["zone"]})
     removed = []
-    if replace:
+    if replace and new:                                    # module déjà entièrement là : rien à remplacer
         lo = np.min([geom.world_body_box(p["part"], *geom.Rt(p["m"]))[0] for p in new], 0) - 2
         hi = np.max([geom.world_body_box(p["part"], *geom.Rt(p["m"]))[1] for p in new], 0) + 2
         from atelier.priors.brickheadz import visible_ids
         vis = visible_ids(base)
         for p in base:
-            if p["id"] not in vis:
+            if p["id"] not in vis or p["id"] in twin_ids:
                 continue
             a, b = geom.world_body_box(p["part"], *geom.Rt(p["m"]))
             c = (a + b) / 2
@@ -1009,7 +1069,8 @@ def prior_insert(module: str, recolor: dict | None = None, dx: float = 0, dz: fl
         r = engine.Scene(parts).check(touched=[p["id"] for p in new])
         info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
         return info
-    res = m.commit("prior_insert", {"module": module, "recolor": recolor, "dx": dx, "dz": dz, "dk": dk, "replace": replace},
+    res = m.commit("prior_insert", {"module": module, "recolor": recolor, "dx": dx, "dz": dz, "dk": dk,
+                                    "replace": replace, "group": group},
                    parts, touched=[p["id"] for p in new] + recolored, removed=removed)
     return _scene_result(m, res, info)
 

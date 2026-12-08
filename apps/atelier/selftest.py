@@ -1,5 +1,5 @@
 """Auto-test de l'Atelier : pose, accroche (dessus et SNOT), contrôle, collisions, versions, conflit avec l'app, rendu.
-Travaille sur un modèle jetable (« _selftest ») qu'il efface à la fin.
+Travaille sur un modèle jetable (« selftest-atelier ») qu'il efface à la fin.
 
     .venv/bin/python -m atelier.selftest
 """
@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import shutil
 
-from atelier import tools as T
+from atelier import images, tools as T
 from atelier.model import BASE, SANDBOX, Conflict
+from atelier.priors import brickheadz as BH
 
 NAME = "selftest-atelier"
 
@@ -32,6 +33,15 @@ def main():
         r = T.place("3005", "jaune", 0, 0, 6)                       # en l'air : vole
         assert r["contrôle"]["nouveaux_problèmes"]["volent"] == ["p4"], r
         T.model_undo()
+
+        # deux annulations de suite : on recule de deux actions, sans rétablir ce qu'on vient d'annuler
+        T.place("3005", "jaune", -2, -1, 4)
+        T.place("3005", "jaune", 1, -1, 4)
+        T.model_undo()
+        r = T.model_undo()
+        assert T.model_summary()["pièces"] == 2, r                  # socle + brique rouge
+        assert images.safe_name("3/4") == "3-4" and images.safe_name("concept-3/4-2") == "concept-3-4-2"
+        assert "/" not in images.safe_name("../x") and images.safe_name("tête") == "tête"
 
         r = T.attach("4070", "blanc", "p2.M1")                      # brique à tenon de face, debout sur la rouge
         assert r["pièce"]["haut"] == "haut" and r["contrôle"]["volent"] == [], r
@@ -89,6 +99,17 @@ def main():
         assert r["volume_commun"] == 1.0, r
         # ---- calage automatique, copie en série, point par position
         T.model_new(NAME, overwrite=True)
+        r = T.model_undo()                                         # rien à annuler : reste sur la création (v1)
+        assert r["contrôle"]["volent"] == [] and T.model_summary()["pièces"] == 1, r
+        for bad in (lambda: T.model_open("sandbox:../model"), lambda: BH.module_parts("41490-1:0")):
+            try:
+                bad()
+                raise AssertionError("référence invalide acceptée")
+            except ValueError:
+                pass
+        if (T.ROOT / "data" / "brickheadz" / "figures.json").exists():
+            n = T.official_search("41490")["total"]
+            assert n and T.official_search("41490-1")["total"] == n
         r = T.place("3001", "rouge", -2.5, -1, 1)                  # visée à ½ tenon près
         assert r.get("calée") and abs(r["calée"]["dx"]) == 0.5 and r["accroches"], r
         r = T.place("3005", "jaune", -3, -3, 1)
@@ -104,6 +125,8 @@ def main():
         (SANDBOX / f"{NAME}.json").unlink(missing_ok=True)
         if prev:
             T.CURRENT.write_text(prev)
+        else:
+            T.CURRENT.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

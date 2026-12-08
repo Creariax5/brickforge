@@ -200,8 +200,9 @@ def construire(jeu: Path, sortie: Path, k_perm: int = 4, k_perm_sous: int = 2, p
     with Pool(proc, initializer=_init, initargs=(mots, k_perm, k_perm_sous, K_OUT)) as pool:
         res = pool.map(_traiter, train_files, chunksize=4)
 
-    arr_e = np.concatenate([r[0] for r in res])
-    arr_s = np.concatenate([r[1] for r in res])
+    cols = 1 + K_OUT * CTX_T + 1 + REP_T
+    arr_e = np.concatenate([r[0] for r in res]) if res else np.zeros((0, cols), np.uint16)
+    arr_s = np.concatenate([r[1] for r in res]) if res else np.zeros((0, cols), np.uint16)
     n_sous = sum(r[2] for r in res)
     bh_chunks = [r[0] for (chemin, _), r in zip(train_files, res) if Path(chemin).stem.split("__")[0] in bh_set and len(r[0])]
     arr_bh = np.concatenate(bh_chunks) if bh_chunks else np.zeros((0, 1 + K_OUT * CTX_T + 1 + REP_T), np.uint16)

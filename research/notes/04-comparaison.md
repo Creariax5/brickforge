@@ -20,3 +20,6 @@ subject: lego_tortue
 
 ## Résultat
 Silhouette moyenne de **70 % à 77,8 %**. Le score géométrique ne mesure pas la beauté : un modèle moche peut obtenir le même score.
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `designs/optimize.py` est maintenant `projets/designs/optimize.py`.*

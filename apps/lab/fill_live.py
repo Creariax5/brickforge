@@ -4,15 +4,17 @@
     GET  /api/fill/sources                                          → cibles disponibles (maillages Hunyuan3D, BrickHeadz officielles)
     GET  /api/fill/job/{job}?since=n                                → nouveaux événements (pièces, couches) + état
     GET  /api/fill/job/{job}/target                                 → cases de surface de la cible (pour l'afficher en transparence)
+
+Sans commande propre : routes montées par lab.server (.venv/bin/python -m lab.server).
 """
 
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -40,19 +42,27 @@ def sources():
 
 def _target(src: str, plates: float | None):
     from brickforge import fill as F
-    if (HY / src / "textured.glb").exists():
-        from brickforge.from_mesh import load
-        d = HY / src
-        yaw, pl = 0, 27.0
-        for name in ("fill.json", "build.json"):
-            if (d / name).exists():
-                info = json.loads((d / name).read_text())
-                yaw = info.get("yaw", yaw)
-                pl = info.get("plates", pl)
-        return F.target_from_mesh(load(d / "textured.glb"), yaw, plates or pl)
+    if src and src not in (".", "..") and re.fullmatch(r"[A-Za-z0-9._-]+", src):
+        d = (HY / src).resolve()
+        if d.is_relative_to(HY.resolve()) and (d / "textured.glb").exists():
+            from brickforge.from_mesh import load
+            yaw, pl = 0, 27.0
+            for name in ("fill.json", "build.json"):
+                if (d / name).exists():
+                    info = json.loads((d / name).read_text())
+                    yaw = info.get("yaw", yaw)
+                    pl = info.get("plates", pl)
+            pl_val = float(plates) if plates is not None else float(pl)
+            return F.target_from_mesh(load(d / "textured.glb"), yaw, pl_val)
+    if ":" not in src:
+        raise HTTPException(404, "cible inconnue")
+    try:
+        num, fig_s = src.split(":", 1)
+        fig = int(fig_s)
+    except ValueError:
+        raise HTTPException(400, "identifiant de cible invalide")
     figs = json.loads((ROOT / "data" / "brickheadz" / "figures.json").read_text())
-    num, fig = src.split(":")
-    f = next((x for x in figs if x["num"] == num and x["fig"] == int(fig)), None)
+    f = next((x for x in figs if x["num"] == num and x["fig"] == fig), None)
     if f is None:
         raise HTTPException(404, "cible inconnue")
     return F.target_from_placed(f["placed"])
@@ -81,7 +91,8 @@ def _run(job):
 
         a = job["args"]
         t0 = time.time()
-        placed, occ, info = F.solve(T, a["lam"], a["ratio"], relax=a["relax"], snot=a.get("snot", True), on_event=ev)
+        placed, occ, info = F.solve(T, a["lam"], a["ratio"], relax=a["relax"], passes=a.get("passes", 3),
+                                    snot=a.get("snot", True), on_event=ev)
         pieces = placed
         from brickforge import buildcheck
         chk = buildcheck.check(placed) if placed else {"floating": [], "collisions": []}
@@ -121,7 +132,8 @@ def job_events(jid: str, since: int = 0):
     with _LOCK:
         ev = job["events"][since:]
         n = len(job["events"])
-    return {"events": ev, "next": n, "done": job["done"]}
+        done = job["done"]
+    return {"events": ev, "next": n, "done": done}
 
 
 @router.get("/api/fill/job/{jid}/target")

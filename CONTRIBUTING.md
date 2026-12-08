@@ -28,7 +28,7 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
   - Une méthode qui échoue reste dans le cahier, avec le statut `écarté` et la raison.
   - On ne réécrit pas un résultat après coup. Une correction devient une nouvelle version ou une nouvelle note.
   - Un « one shot » reste tel quel.
-- **Visuel d'abord.** Chaque résultat important a sa vue (image, page 3D dans `research/assets/`). Les fichiers d'une note sont préfixés par son numéro (`17-defi.html`, `17-cover.jpg`).
+- **Visuel d'abord.** Chaque résultat important a sa vue (image, page 3D dans `research/assets/`). Les fichiers d'une note sont préfixés par son numéro (`17-defi.html`, `17-cover.jpg`). Exception historique : les notes 00 à 18, antérieures à la règle, gardent leurs fichiers d'origine (préfixe d'une autre note ou image `/thumb/imgs/…`).
 - **Langue** : français.
 
 ## 2. Mesures
@@ -44,8 +44,8 @@ Les méthodes de l'objectif 1 doivent rester **universelles**. Ce qui est propre
 
 - Monorepo : un dossier par app ou projet, un seul environnement (`pip install -e .` rend tous les paquets importables).
   - `apps/` : `lab` (Brick Forge Lab), `calibrage` (site en ligne), `atelier` (serveur MCP).
-  - `projets/` : `copilote` (modèle qui apprend où accrocher), `designs` (conceptions pièce par pièce).
-  - `moteur/` : `brickforge`, la bibliothèque commune (LDraw, OMR, `buildcheck`, rendus).
+  - `projets/` : `copilote` (modèle qui apprend où accrocher), `designs` (conceptions pièce par pièce), `banc` (banc d'essai et rendus BrickAgent).
+  - `moteur/` : `brickforge`, la bibliothèque commune (LDraw, OMR, `buildcheck`, rendus) ; `brickagent`, fork MIT de BrickAgent (installé à part : `pip install -e moteur/brickagent`).
   - Le chemin de la racine du dépôt vient de `brickforge.racine.RACINE`, jamais de `Path(__file__).parent.parent`.
 - Chaque module a une docstring en tête : son rôle et la commande pour le lancer.
 - Les calculs longs (entraînement, image → 3D) tournent en tâche de fond ou sur une machine distante. L'app suit leur avancement en direct.

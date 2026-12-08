@@ -104,28 +104,33 @@ def silhouette_score(fa, fb):
 class RealCombos:
     def __init__(self):
         db = sqlite3.connect(ROOT / "data" / "rebrickable" / "rb.sqlite")
-        norm = lambda n: n.lower().replace("_", "").replace(" ", "").replace("-", "").replace("grey", "gray").replace("trans", "trans")
-        by_name = {norm(r[1]): r[0] for r in db.execute("SELECT id, name FROM colors")}
-        rb = {r[0]: r[1].upper() for r in db.execute("SELECT id, rgb FROM colors")}
-        by_hex = {}
-        for k, hx in rb.items():
-            by_hex.setdefault(hx, k)
-        rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)])
-        keys, arr = list(rb), np.stack([rgb(h) for h in rb.values()])
-        self.ld2rb = {}
-        for code, (name, hx) in COLS.items():
-            hx = hx.upper()
-            c = by_name.get(norm(name))                 # attention : l'id Rebrickable du noir est 0
-            if c is None:
-                c = by_hex.get(hx)
-            if c is None:
-                c = keys[int(np.argmin(((arr - rgb(hx)) ** 2).sum(1)))]
-            self.ld2rb[code] = c
-        self.combos = set(db.execute("SELECT DISTINCT part, color FROM inv").fetchall())
-        self.parts = {p for p, _ in self.combos}
+        try:
+            norm = lambda n: n.lower().replace("_", "").replace(" ", "").replace("-", "").replace("grey", "gray")
+            by_name = {norm(r[1]): r[0] for r in db.execute("SELECT id, name FROM colors")}
+            rb = {r[0]: r[1].upper() for r in db.execute("SELECT id, rgb FROM colors")}
+            by_hex = {}
+            for k, hx in rb.items():
+                by_hex.setdefault(hx, k)
+            rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)])
+            keys, arr = list(rb), np.stack([rgb(h) for h in rb.values()])
+            self.ld2rb = {}
+            for code, (name, hx) in COLS.items():
+                hx = hx.upper()
+                c = by_name.get(norm(name))                 # attention : l'id Rebrickable du noir est 0
+                if c is None:
+                    c = by_hex.get(hx)
+                if c is None:
+                    c = keys[int(np.argmin(((arr - rgb(hx)) ** 2).sum(1)))]
+                self.ld2rb[code] = c
+            self.combos = set(db.execute("SELECT DISTINCT part, color FROM inv").fetchall())
+            self.parts = {p for p, _ in self.combos}
+        finally:
+            db.close()
 
     def exists(self, part, color):
         rc = self.ld2rb.get(color)
+        if rc is None:
+            return None
         cands = [part, part.split("p")[0] if "p" in part[1:] else part, part.rstrip("abc")]
         known = [c for c in cands if c in self.parts]
         if not known:
@@ -217,6 +222,8 @@ def rebuild(fiches, figures, target, exclude_self=True, real=None):
     ban = names(figures[target]) if exclude_self else set()
     scores = sorted(((silhouette_score(ft, fiches[j]), j) for j in range(len(figures))
                      if not (exclude_self and (j == target or names(figures[j]) & ban))), reverse=True)
+    if not scores:
+        raise ValueError("aucun gabarit candidat disponible")
     s, j = scores[0]
     return recolor(figures[j], ft, real=real), j, s
 
@@ -267,11 +274,13 @@ def evaluate():
             tiles.append(np.hstack([a, np.full((a.shape[0], 4, 3), 255, np.uint8), b]))
         print(f"{rows[-1]['key']:10} {f['set'][:26]:26} ← gabarit {figures[j]['set'][:22]:22} silh {s:.2f}  face {acc:.2f} (sans recolorer {base_acc:.2f})  combos réels {rows[-1]['real_combo']:.0%}", flush=True)
     # planche : officielle | reconstruite
-    crop = lambda im: im[im.shape[0] - 40 * 4 * 8 // 10:]                       # 40 plates du bas
-    tiles = [np.pad(crop(x), ((6, 6), (6, 6), (0, 0)), constant_values=255) for x in tiles]
-    cols = 10
-    sheet = [np.hstack(tiles[i:i + cols] + [np.full_like(tiles[0], 255)] * (cols - len(tiles[i:i + cols]))) for i in range(0, len(tiles), cols)]
-    cv2.imwrite(str(ASSETS / "09c-reconstructions.png"), np.vstack(sheet))
+    if tiles:
+        ASSETS.mkdir(parents=True, exist_ok=True)
+        crop = lambda im: im[im.shape[0] - 40 * 4 * 8 // 10:]                       # 40 plates du bas
+        tiles = [np.pad(crop(x), ((6, 6), (6, 6), (0, 0)), constant_values=255) for x in tiles]
+        cols = 10
+        sheet = [np.hstack(tiles[i:i + cols] + [np.full_like(tiles[0], 255)] * (cols - len(tiles[i:i + cols]))) for i in range(0, len(tiles), cols)]
+        cv2.imwrite(str(ASSETS / "09c-reconstructions.png"), np.vstack(sheet))
     summ = {k: float(np.median([r[k] for r in rows])) for k in ("silhouette", "front_acc", "front_iou", "baseline_acc", "real_combo")}
     allbad = Counter()
     for r in rows:

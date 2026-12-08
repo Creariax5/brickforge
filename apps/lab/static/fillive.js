@@ -135,6 +135,7 @@ const FLV = (() => {
       since = r.next;
       const parts = r.events.filter((e) => e.t === "place").map((e) => e.part);
       await loadGeo(parts);
+      if (job !== id || !three) return;
       queue.push(...r.events);
       if (r.done) return;
       await new Promise((ok) => setTimeout(ok, 400));
@@ -142,6 +143,7 @@ const FLV = (() => {
   }
 
   async function start() {
+    if (!three) return;
     job = null;                                                  // on abandonne l'affichage du calcul précédent
     ui.run.disabled = true;
     queue = []; clearPieces();
@@ -150,9 +152,12 @@ const FLV = (() => {
     let r;
     try { r = await api("/api/fill/run", { method: "POST", body: JSON.stringify(body) }); }
     catch (e) { hud.where.textContent = "Erreur : " + e.message; ui.run.disabled = false; return; }
+    if (!three) return;
     job = r.job;
     ui.run.disabled = false;                                     // « Relancer » reste possible pendant le calcul
-    showTarget(await api(`/api/fill/job/${r.job}/target`));
+    const tgt = await api(`/api/fill/job/${r.job}/target`);
+    if (job !== r.job || !three) return;
+    showTarget(tgt);
     hud.where.textContent = "Calcul en cours…";
     poll(r.job);
   }
@@ -165,7 +170,7 @@ const FLV = (() => {
       relax = num("relâche", 0.5, 0.1, 1, 0.1, "λ est multiplié par ce facteur à chaque passe (boucher les trous)"),
       passes = num("passes", 3, 1, 6, 1, "Nombre de passes de bas en haut");
     const src = h("select", {}, srcs.map((s) => h("option", { value: s.id }, s.label)));
-    const run = h("button", { class: "tool primary", onclick: start }, "Lancer");
+    const run = h("button", { class: "btn primary small", onclick: start }, "Lancer");
     const pp = h("button", { class: "tool", onclick: () => { playing = !playing; pp.textContent = playing ? "Pause" : "Lecture"; } }, "Pause");
     const all = h("button", { class: "tool", onclick: () => { while (queue.length) step(); } }, "Tout afficher");
     const spd = h("input", { type: "range", min: 1, max: 120, value: speed, oninput: (e) => { speed = +e.target.value; spdl.textContent = speed + " pièces/s"; } });

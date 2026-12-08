@@ -77,3 +77,6 @@ Les 1 472 sets de l'OMR sont consultables dans l'app :
 - Code : `python -m brickforge.ldforum threads.json`. Fichiers dans `data/omr/<num>/`, index dans `data/omr/forum_index.json`. Dans l'explorateur, ils ont le badge 3D et un lien vers le fil du forum.
 - Eurobricks (« Official LEGO sets made in LDraw ») est derrière un anti-robots Cloudflare : écarté.
 - Les ~730 sets restants deviennent accessibles avec un compte du forum (téléchargement manuel), ou automatiquement quand l'admin les fait entrer dans l'OMR. Il suffira alors de relancer l'import de l'OMR.
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `app/explorer.py` est maintenant `apps/lab/explorer.py`, `brickforge/omr.py` est `moteur/brickforge/omr.py`.*

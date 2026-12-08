@@ -9,6 +9,7 @@ Sans CALIBRAGE_GOOGLE_CLIENT_ID, `active()` est faux et le calibrage reste en mo
 URI de redirection à autoriser dans le client OAuth : <CALIBRAGE_URL>/auth/google/callback
 """
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -36,7 +37,11 @@ def verifier_config():
     manque = [n for n, v in [("CALIBRAGE_GOOGLE_CLIENT_SECRET", config.GOOGLE_CLIENT_SECRET), ("CALIBRAGE_URL", config.URL_PUBLIQUE)] if not v]
     if manque:
         raise RuntimeError("connexion Google : il manque " + ", ".join(manque))
-    if len(base64.b64decode(config.SECRET_SESSION or "")) < 32:
+    try:
+        secret = base64.b64decode(config.SECRET_SESSION or "", validate=True)
+    except (ValueError, binascii.Error) as e:
+        raise RuntimeError("CALIBRAGE_SECRET_SESSION n'est pas du base64 valide") from e
+    if len(secret) < 32:
         raise RuntimeError("CALIBRAGE_SECRET_SESSION doit faire au moins 32 octets en base64 (openssl rand -base64 32)")
 
 
@@ -55,10 +60,13 @@ def lire(valeur: str | None) -> dict | None:
         return None
     corps, sig = valeur.rsplit(".", 1)
     attendu = base64.urlsafe_b64encode(hmac.new(_cle(), corps.encode(), hashlib.sha256).digest()).decode().rstrip("=")
-    if not hmac.compare_digest(sig, attendu):
+    if not hmac.compare_digest(sig.encode(), attendu.encode()):
         return None
-    d = json.loads(base64.urlsafe_b64decode(corps + "=" * (-len(corps) % 4)))
-    return d if d.get("exp", 0) > time.time() else None
+    try:
+        d = json.loads(base64.urlsafe_b64decode(corps + "=" * (-len(corps) % 4)))
+    except Exception:
+        return None
+    return d if isinstance(d, dict) and d.get("exp", 0) > time.time() else None
 
 
 def _dans(email, liste):

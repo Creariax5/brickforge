@@ -93,3 +93,6 @@ Les chiffres ci-dessus ne disent pas si l'Atelier fait **mieux que sans lui**. I
 - Modèles : `data/atelier/costume-v1` (repère v47), `data/atelier/claude-code` (repère v43). Export LDraw : `data/atelier/claude-code/export/claude-code-v43.ldr`.
 - Outils : `brickforge/atelier/` ; auto-test : `python -m brickforge.atelier.selftest`.
 - La photo de la mascotte n'est pas dans le dépôt (droits inconnus).
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `brickforge/atelier/` est maintenant `apps/atelier/`, et l'auto-test se lance avec `python -m atelier.selftest`.*

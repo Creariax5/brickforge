@@ -7,6 +7,8 @@
 
 La vérification complète (/api/sandbox/{name}/check) appelle `check_doc` : une pièce est « au sol » si elle touche la plaque
 de base (y = 0) ; elle vole si elle n'est reliée à aucune pièce au sol ; collisions = matière qui traverse (moteur buildcheck).
+
+Sans commande propre : routes montées par lab.server (.venv/bin/python -m lab.server).
 """
 
 from __future__ import annotations
@@ -49,7 +51,9 @@ def snaps(parts: str):
 
 
 def _same(a, b):
-    return a["part"] == b["part"] and all(abs(x - y) < 1.0 for x, y in zip(a["m"], b["m"]))
+    return (a["part"] == b["part"]
+            and all(abs(x - y) < 1.0 for x, y in zip(a["m"][:3], b["m"][:3]))
+            and all(abs(x - y) < 1e-3 for x, y in zip(a["m"][3:], b["m"][3:])))
 
 
 def _vol(part):
@@ -183,7 +187,10 @@ def parse_ldr(text):
                 continue
             c = int(t[1]) if t[1].lstrip("-").isdigit() else 16
             c = color if c == 16 else c
-            v = [float(x) for x in t[2:14]]
+            try:
+                v = [float(x) for x in t[2:14]]
+            except ValueError:
+                continue
             ref = " ".join(t[14:]).lower().replace("\\", "/")
             Ml = np.array(v[3:]).reshape(3, 3)
             ol = np.array(v[:3])
@@ -222,15 +229,29 @@ def do_import(body: dict = Body(...)):
     elif src == "model":
         mid = str(body.get("id", ""))
         if mid.startswith("defi:"):
-            f = ROOT / "data" / "defi_costume" / f"{mid[5:]}.json"
-            name = f"defi-costume-{mid[5:]}"
+            stem = mid[5:]
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", stem) or stem in (".", ".."):
+                raise HTTPException(400, "identifiant invalide")
+            base = (ROOT / "data" / "defi_costume").resolve()
+            f = (base / f"{stem}.json").resolve()
+            if not f.is_relative_to(base):
+                raise HTTPException(400, "identifiant invalide")
+            name = re.sub(r"[^A-Za-z0-9_-]+", "-", f"defi-costume-{stem}")[:60] or "import"
         elif mid.startswith("hy:"):
-            _, d, fn = mid.split(":")
-            f = ROOT / "data" / "hunyuan" / Path(d).name / Path(fn).name
-            name = f"{Path(d).name}-{Path(fn).stem}"
+            bits = mid.split(":")
+            if len(bits) != 3:
+                raise HTTPException(400, "identifiant invalide")
+            _, d, fn = bits
+            if not all(re.fullmatch(r"[A-Za-z0-9._-]+", x) and x not in (".", "..") for x in (d, fn)):
+                raise HTTPException(400, "identifiant invalide")
+            base = (ROOT / "data" / "hunyuan").resolve()
+            f = (base / d / fn).resolve()
+            if not f.is_relative_to(base):
+                raise HTTPException(400, "identifiant invalide")
+            name = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{d}-{Path(fn).stem}")[:60] or "import"
         else:
             raise HTTPException(404, "modèle inconnu")
-        if not f.exists():
+        if not f.is_file():
             raise HTTPException(404, "modèle introuvable")
         parts = [{"part": p["part"], "color": p.get("color", 71), "m": p["m"]} for p in json.loads(f.read_text())["placed"]]
     else:

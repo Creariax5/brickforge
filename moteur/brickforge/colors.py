@@ -1,4 +1,7 @@
-"""Palette de couleurs LDraw et correspondance couleur photo -> couleur de brique."""
+"""Palette de couleurs LDraw et correspondance couleur photo -> couleur de brique.
+
+Bibliothèque, sans commande : importée par pipeline, voxels, ldraw et viewer.
+"""
 
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ DISPLAY_ONLY: list[tuple[int, str, str]] = [
 CODES = np.array([c for c, _, _ in PALETTE])
 NAMES = {c: n for c, n, _ in PALETTE + DISPLAY_ONLY}
 RGB = np.array([[int(h[i:i + 2], 16) for i in (0, 2, 4)] for _, _, h in PALETTE], dtype=np.uint8)
+_BGR = {c: (int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16)) for c, _, h in PALETTE + DISPLAY_ONLY}
 _LAB = cv2.cvtColor(RGB[None, :, ::-1], cv2.COLOR_BGR2LAB)[0].astype(np.float32)
 
 L_WEIGHT = 0.5  # la luminance varie avec l'éclairage : on lui donne moins de poids que la teinte
@@ -56,8 +60,9 @@ def nearest_code(bgr: np.ndarray) -> int:
 
 
 def code_bgr(code: int) -> tuple[int, int, int]:
-    r, g, b = RGB[list(CODES).index(code)]
-    return int(b), int(g), int(r)
+    if code not in _BGR:
+        raise ValueError(f"code couleur inconnu : {code}")
+    return _BGR[code]
 
 
 def sample(img: np.ndarray, x: float, y: float, radius: float, mask: np.ndarray | None = None) -> np.ndarray | None:

@@ -1,10 +1,11 @@
 """Catalogue des pièces proposées à l'annotation : celles que le moteur sait reconnaître, plus des
 familles courantes dans les petits animaux (pour pouvoir annoter ce que le moteur ne connaît pas encore).
-Les noms viennent de la bibliothèque LDraw (data/ldraw)."""
+Les noms viennent de la bibliothèque LDraw (data/ldraw).
+
+Bibliothèque, sans commande : importée par lab.server."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from brickforge.racine import RACINE
 
 from brickforge import identify

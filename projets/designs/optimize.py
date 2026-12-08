@@ -16,14 +16,13 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import cv2
 import numpy as np
 
 from brickforge import compare as C
-from designs.check import check, world_boxes
+from designs.check import check_parts, world_boxes
 
 ROOT = RACINE
 PY = str(ROOT / ".venv" / "bin" / "python")
@@ -73,9 +72,9 @@ def build(subject, values):
 
 
 def feasible(subject, assembly):
-    floating = check(f"lego_{subject}", verbose=False)
+    floating = check_parts(assembly["parts"], verbose=False)
     B = world_boxes(assembly["parts"])
-    lowest = min(-hi[1] / 8 for lo, hi in B)
+    lowest = min(-hi[1] / 8 for lo, hi in B) if B else 0.0
     return not floating and lowest > -0.05, len(floating), lowest
 
 
@@ -109,6 +108,8 @@ def main(subject):
                 if lo <= v <= hi:
                     cands.append({**cur, k: v})
         results = [(evaluate(c)[0], c) for c in cands]
+        if not results:
+            break
         s, c = max(results, key=lambda r: r[0])
         if s > best + 1e-4:
             best, cur = s, c
@@ -117,7 +118,8 @@ def main(subject):
     # affinage : demi-pas sur les réglages continus
     for k, (_, step, lo, hi) in space.items():
         if step >= 2:
-            for d in (-step // 2, step // 2):
+            half = step // 2
+            for d in (-half, half):
                 v = cur[k] + d
                 if lo <= v <= hi:
                     s = evaluate({**cur, k: v})[0]

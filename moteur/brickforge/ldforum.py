@@ -15,6 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections import defaultdict
 from pathlib import Path
 from brickforge.racine import RACINE
@@ -30,7 +31,8 @@ def get(url):
     for k in range(3):
         try:
             time.sleep(0.3)
-            return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as resp:
+                return resp.read()
         except Exception as e:  # noqa: BLE001
             print("  retry", url, e, flush=True)
             time.sleep(3)
@@ -45,10 +47,17 @@ def files_of(url, name, blob):
     """[(nom, octets)] : le fichier lui-même, ou les .mpd/.ldr d'une archive zip."""
     if fname(url, name).lower().endswith(".zip"):
         try:
-            z = zipfile.ZipFile(io.BytesIO(blob))
+            with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                out = []
+                for n in z.namelist():
+                    if n.lower().endswith((".mpd", ".ldr")) and not n.startswith("__MACOSX"):
+                        try:
+                            out.append((Path(n).name, z.read(n)))
+                        except (zipfile.BadZipFile, RuntimeError, zlib.error):
+                            continue
+                return out
         except zipfile.BadZipFile:
             return []
-        return [(Path(n).name, z.read(n)) for n in z.namelist() if n.lower().endswith((".mpd", ".ldr")) and not n.startswith("__MACOSX")]
     return [(fname(url, name), blob)]
 
 
@@ -73,8 +82,8 @@ def run(threads_json):
 
     threads = json.loads(Path(threads_json).read_text())
     have = {r["num"] for r in json.loads((OMR / "index.json").read_text())}
-    db = sqlite3.connect(ROOT / "data" / "rebrickable" / "rb.sqlite")
-    rb = {r[0]: r[1:] for r in db.execute("SELECT num, name, year, theme, pieces FROM sets")}
+    with sqlite3.connect(ROOT / "data" / "rebrickable" / "rb.sqlite") as db:
+        rb = {r[0]: r[1:] for r in db.execute("SELECT num, name, year, theme, pieces FROM sets")}
 
     # 1. candidats : un fichier par (set, nom de fichier) ; la publication la plus récente gagne (corrections)
     cand = defaultdict(dict)
@@ -111,7 +120,7 @@ def run(threads_json):
         got.sort(key=lambda g: -len(g[1]))          # le plus gros fichier = modèle de la boîte (les 3-en-1 sont plus petits)
         models, used = [], set()
         for k, (fn, b, t) in enumerate(got):
-            alt = "" if k == 0 else (alt_name(fn, num, setname) or f"Variante-{k}")
+            alt = "" if not models else (alt_name(fn, num, setname) or f"Variante-{k}")
             stem = num if not alt else f"{num}_{alt}"
             if stem in used:
                 continue
@@ -130,6 +139,8 @@ def run(threads_json):
             models.append({"file": stem, "src": fn, "parts": len(parts), "missing": len(missing),
                            "thread": f"https://forums.ldraw.org/thread-{t['tid']}.html", "thread_title": t["title"]})
         if not models:
+            if not any(d.iterdir()):
+                d.rmdir()
             continue
         out.append({"num": num, "name": setname, "year": year, "theme": theme, "pieces": pieces,
                     "models": len(models), "files": models, "source": "forum"})
@@ -140,4 +151,6 @@ def run(threads_json):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python -m brickforge.ldforum <threads.json>")
     run(sys.argv[1])
