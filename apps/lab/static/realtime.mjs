@@ -26,7 +26,8 @@ export function preload() { return load(); }
 
 export async function open(ctx, onClose) {
   const box = ctx.three.box;
-  box.querySelector(".hd-overlay")?.remove();
+  const prev = box.querySelector(".hd-overlay");
+  if (prev) { if (prev._close) prev._close(); else prev.remove(); }
   const ov = document.createElement("div");
   ov.className = "hd-overlay rt-overlay";
   ov.innerHTML = `<div class="hd-card"><b>Rendu temps réel</b><div class="hd-bar"><i style="width:15%"></i></div>
@@ -34,6 +35,7 @@ export async function open(ctx, onClose) {
   box.append(ov);
   let closed = false, cleanup = () => {};
   const close = () => { if (closed) return; closed = true; cleanup(); ov.remove(); onClose && onClose(); };
+  ov._close = close;
   ov.querySelector(".hd-cancel").onclick = close;
   const msg = ov.querySelector(".hd-msg"), bar = ov.querySelector(".hd-bar i");
   try {
@@ -60,6 +62,7 @@ export async function open(ctx, onClose) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     await renderer.init();
+    if (closed || !ov.isConnected) { renderer.dispose(); return; }
     const backend = renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL 2";
 
     // ---------------------------------------------------------------- scène
@@ -150,6 +153,7 @@ export async function open(ctx, onClose) {
 
     let frames = 0, t = performance.now(), fps = 0;
     renderer.setAnimationLoop(() => {
+      if (!ov.isConnected) { close(); return; }
       controls.update();
       pipe.render();
       frames++;

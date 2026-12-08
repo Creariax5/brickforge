@@ -1,4 +1,7 @@
-"""Aperçus rapides d'un modèle en voxels (sans Blender ni LDView) : vue isométrique et vue de dessus."""
+"""Aperçus rapides d'un modèle en voxels (sans Blender ni LDView) : vue isométrique et vue de dessus.
+
+Bibliothèque, sans commande : importée par pipeline.
+"""
 
 from __future__ import annotations
 

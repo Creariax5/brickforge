@@ -78,7 +78,7 @@ function sbScene() {
   camera.position.set(18, 16, 22); controls.target.set(0, 1, 0); controls.update();
   const resize = () => { const w = box.clientWidth, hh = box.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(box); resize();
-  (function loop() { controls.update(); renderer.render(scene, camera); sbCtxUpdate(); requestAnimationFrame(loop); })();
+  (function loop() { if (S.tab === "sandbox") { controls.update(); renderer.render(scene, camera); sbCtxUpdate(); } requestAnimationFrame(loop); })();
   SB.three = { renderer, scene, camera, controls, root, base, box };
   sbBindPointer();
 }
@@ -87,11 +87,12 @@ function sbMatrix(m) { const M = new THREE.Matrix4(); M.set(m[3], m[4], m[5], m[
 
 async function sbSync(p) {
   const g = await partGeo(p.part);
+  if (!g) return;
   let o = SB.objs[p.id];
   if (!o || o.userData.part !== p.part) {
     if (o) SB.three.root.remove(o);
     o = new THREE.Group();
-    o.add(new THREE.Mesh(g.mesh), new THREE.LineSegments(g.edges, EDGE_MAT));
+    o.add(new THREE.Mesh(g.mesh), new THREE.LineSegments(g.edges, edgeMat()));
     o.matrixAutoUpdate = false; o.userData = { id: p.id, part: p.part };
     SB.three.root.add(o); SB.objs[p.id] = o;
   }
@@ -99,7 +100,7 @@ async function sbSync(p) {
   const on = SB.hover === p.id || SB.sel === p.id;
   const st = SB.floating.has(p.id) ? "unknown" : on ? "sel" : "plain";
   o.children[0].material = material(p.color, st);
-  o.children[1].material = on ? EDGE_SEL : EDGE_MAT;
+  o.children[1].material = on ? edgeSel() : edgeMat();
 }
 async function sbSyncAll() {
   const ids = new Set(SB.doc.parts.map((p) => p.id));
@@ -220,7 +221,8 @@ async function sbUpdateGhost(ev) {
   }
   if (SB.hover) { const prev = SB.hover; SB.hover = null; const p = SB.doc.parts.find((q) => q.id === prev); if (p) sbSync(p); }
   await partGeo(SB.part);
-  await sbSnapsFor([SB.part].concat(id ? [SB.doc.parts.find((q) => q.id === id).part] : []));
+  const targetPart = id ? SB.doc.parts.find((q) => q.id === id) : null;
+  await sbSnapsFor([SB.part].concat(targetPart ? [targetPart.part] : []));
   if (!hit) { if (SB.ghost) SB.ghost.visible = false; SB.place = null; return; }
   const place = sbComputePlacement(hit);
   const same = SB.place && place && SB.place.every((v, i) => Math.abs(v - place[i]) < 0.01);
@@ -292,6 +294,7 @@ function sbBindPointer() {
   let down = null;
   el.addEventListener("pointermove", (e) => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) sbUpdateGhost(e); });
   el.addEventListener("pointerdown", (e) => (down = e.button === 0 ? [e.clientX, e.clientY] : null));
+  let placing = false;
   el.addEventListener("pointerup", async (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) { down = null; return; }
     down = null;
@@ -300,16 +303,19 @@ function sbBindPointer() {
     if (e.shiftKey) { if (id) sbDelete(id); return; }
     if (e.altKey) { const p = SB.doc.parts.find((q) => q.id === id); if (p) { SB.part = p.part; SB.color = p.color; sbPalette(); sbColors(); } return; }
     if (SB.mode === "select") { sbSelect(id); return; }
-    if (!SB.place) return;
-    const place = SB.place.slice();
-    const r = await api("/api/sandbox-fit", { method: "POST", body: JSON.stringify({ parts: SB.doc.parts, cand: { part: SB.part, color: SB.color, m: place } }) });
-    if (r.collisions.length) { $("#sbSave").textContent = "Impossible : la pièce en traverserait une autre (vrai moteur)"; return; }
-    sbSnapshot();
-    const p = { id: "u" + Date.now().toString(36) + Math.floor(Math.random() * 1e4), part: SB.part, color: SB.color, m: place, src: "manuel", status: "ok" };
-    SB.doc.parts.push(p);
-    await sbSync(p); sbChanged(); hbUse(p.part, p.color);
-    if (!r.ok) $("#sbSave").textContent = "Posée, mais elle ne tient à rien pour l'instant";
-    SB.fit = null; sbFitAsync();
+    if (!SB.place || placing) return;
+    placing = true;
+    const place = SB.place.slice(), part = SB.part, color = SB.color;
+    try {
+      const r = await api("/api/sandbox-fit", { method: "POST", body: JSON.stringify({ parts: SB.doc.parts, cand: { part, color, m: place } }) });
+      if (r.collisions.length) { $("#sbSave").textContent = "Impossible : la pièce en traverserait une autre (vrai moteur)"; return; }
+      sbSnapshot();
+      const p = { id: "u" + Date.now().toString(36) + Math.floor(Math.random() * 1e4), part, color, m: place, src: "manuel", status: "ok" };
+      SB.doc.parts.push(p);
+      await sbSync(p); sbChanged(); hbUse(p.part, p.color);
+      if (!r.ok) $("#sbSave").textContent = "Posée, mais elle ne tient à rien pour l'instant";
+      SB.fit = null; sbFitAsync();
+    } finally { placing = false; }
   });
   // clic droit sans glisser sur une pièce : la sélectionner (clic droit glissé : déplacer la vue)
   let rdown = null;
@@ -335,6 +341,7 @@ async function sbDelete(id) {
   sbSnapshot();
   SB.doc.parts = SB.doc.parts.filter((p) => p.id !== id);
   if (SB.objs[id]) { SB.three.root.remove(SB.objs[id]); delete SB.objs[id]; }
+  if (SB.sel === id) SB.sel = null;
   SB.hover = null; sbChanged();
 }
 async function sbUndo() { const prev = SB.undo.pop(); if (!prev) return; SB.redo.push(JSON.stringify(SB.doc.parts)); SB.doc.parts = JSON.parse(prev); await sbSyncAll(); sbChanged(); }
@@ -573,13 +580,34 @@ async function sbImportDialog() {
 }
 function sbChanged() {
   $("#sbSave").textContent = "Modifié…";
-  SB.floating.clear();
+  if (SB.floating.size) {
+    const prev = [...SB.floating];
+    SB.floating.clear();
+    for (const pid of prev) { const p = SB.doc.parts.find((q) => q.id === pid); if (p) sbSync(p); }
+  }
   clearTimeout(SB.saveTimer);
+  const saveName = SB.name, payload = JSON.stringify(SB.doc);
+  SB.pendingSave = { name: saveName, payload };
   SB.saveTimer = setTimeout(async () => {
-    try { const r = await api(`/api/sandbox/${SB.name}`, { method: "PUT", body: JSON.stringify(SB.doc) }); SB.updated = r.updated; SB.saveTimer = null; $("#sbSave").textContent = "Enregistré"; }
-    catch (e) { $("#sbSave").textContent = "Échec : " + e.message; }
+    SB.saveTimer = null;
+    SB.pendingSave = null;
+    try {
+      const r = await api(`/api/sandbox/${saveName}`, { method: "PUT", body: payload });
+      if (SB.name === saveName) { SB.updated = r.updated; $("#sbSave").textContent = "Enregistré"; }
+    } catch (e) { if (SB.name === saveName) $("#sbSave").textContent = "Échec : " + e.message; }
   }, 500);
   sbStats();
+}
+async function sbFlushSave() {
+  if (!SB.saveTimer || !SB.pendingSave) return;
+  clearTimeout(SB.saveTimer);
+  SB.saveTimer = null;
+  const { name, payload } = SB.pendingSave;
+  SB.pendingSave = null;
+  try {
+    const r = await api(`/api/sandbox/${name}`, { method: "PUT", body: payload });
+    if (SB.name === name) SB.updated = r.updated;
+  } catch (e) { /* conservé au prochain essai */ }
 }
 function sbStats() {
   const n = SB.doc ? SB.doc.parts.length : 0;
@@ -626,6 +654,7 @@ function sbColors() {
 // ------------------------------------------------------------------ créations
 
 async function sbLoad(name, keepView = false) {
+  await sbFlushSave();
   SB.name = name; localStorage.setItem("bf.sandbox", name);
   SB.doc = await api(`/api/sandbox/${name}`);
   SB.updated = SB.doc.updated || "";
@@ -644,11 +673,13 @@ async function sbLoad(name, keepView = false) {
 // sans toucher à la caméra. Pas pendant une modification locale non encore enregistrée.
 setInterval(async () => {
   if (S.tab !== "sandbox" || !SB.name || SB.saveTimer || document.hidden) return;
+  const watchName = SB.name;
   try {
     const list = await api("/api/sandbox");
-    const cur = list.find((c) => c.name === SB.name);
+    if (SB.saveTimer || SB.name !== watchName) return;
+    const cur = list.find((c) => c.name === watchName);
     if (cur && cur.updated && cur.updated !== SB.updated) {
-      await sbLoad(SB.name, true);
+      await sbLoad(watchName, true);
       const v = SB.doc.atelier ? ` (Atelier v${SB.doc.atelier.version})` : "";
       $("#sbSave").textContent = `Mis à jour en direct${v}`;
     }
@@ -702,7 +733,7 @@ async function pageSandbox() {
     $("#sbUndo").addEventListener("click", sbUndo);
     $("#sbCheck").addEventListener("click", sbCheck);
     $("#sbExport").addEventListener("click", () => { location.href = `/api/sandbox-ldr/${SB.name}`; });
-    $("#sbRotate").addEventListener("click", () => { SB.rot = (SB.rot + 1) % 24; sbDrawGhostAt(); });
+    $("#sbRotate").addEventListener("click", () => sbTurn(1));
     $("#sbRedo").addEventListener("click", sbRedo);
     $("#sbMode").addEventListener("click", () => sbSetMode(SB.mode === "select" ? "place" : "select"));
     $("#sbImport").addEventListener("click", sbImportDialog);

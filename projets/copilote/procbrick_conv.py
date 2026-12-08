@@ -35,7 +35,7 @@ def _parse_ldr_text(txt: str) -> list[dict]:
         toks = line.strip().split()
         if len(toks) < 15 or toks[0] != "1":
             continue
-        col = int(toks[1])
+        col = int(toks[1], 0)
         m = [float(v) for v in toks[2:14]]
         part = " ".join(toks[14:]).lower().replace("\\", "/")
         if part.endswith(".dat"):
@@ -156,6 +156,8 @@ def convertir_procbrick(src: Path, bn_data: Path, jeu: Path, sortie: Path, n: in
                 dt = time.time() - t0
                 print(f"{min(faits, n)}/{n} modèles ; {tot_q} questions ; {min(faits, n)/max(dt,1):.1f} mod/s ; {dt/60:.1f} min",
                       flush=True)
+    if sortie.suffix != ".npy":
+        sortie = sortie.with_suffix(".npy")
     sortie.parent.mkdir(parents=True, exist_ok=True)
     full = np.concatenate(chunks) if chunks else np.zeros((0, 1 + K_OUT * CTX_T + 1 + REP_T), np.uint16)
     np.save(sortie, full)
@@ -184,6 +186,8 @@ def convertir_ldraw(dossier: Path, jeu: Path, sortie: Path, maxi: int | None = N
             tot_err += err
             if idx % 2000 == 0:
                 print(f"{idx}/{len(fichiers)} fichiers ; {tot_q} questions ; {(time.time()-t0)/60:.1f} min", flush=True)
+    if sortie.suffix != ".npy":
+        sortie = sortie.with_suffix(".npy")
     sortie.parent.mkdir(parents=True, exist_ok=True)
     full = np.concatenate(chunks) if chunks else np.zeros((0, 1 + K_OUT * CTX_T + 1 + REP_T), np.uint16)
     np.save(sortie, full)
@@ -205,12 +209,12 @@ if __name__ == "__main__":
     a.add_argument("--ldraw", help="dossier de fichiers .ldr/.mpd (ex. BrickNet)")
     a.add_argument("--jeu", default="data/copilote/jeu2")
     a.add_argument("--sortie", required=True)
-    a.add_argument("--n", type=int, default=50000)
+    a.add_argument("--n", type=int, help="nombre de modèles (ProcBrick : 50 000 par défaut ; --ldraw : tous)")
     a.add_argument("--debut", type=int, default=0)
     a.add_argument("--proc", type=int, default=10)
     x = a.parse_args()
     if x.src:
-        res = convertir_procbrick(Path(x.src), Path(x.bn_data), Path(x.jeu), Path(x.sortie), x.n, x.debut, x.proc)
+        res = convertir_procbrick(Path(x.src), Path(x.bn_data), Path(x.jeu), Path(x.sortie), x.n or 50000, x.debut, x.proc)
     elif x.ldraw:
         res = convertir_ldraw(Path(x.ldraw), Path(x.jeu), Path(x.sortie), x.n, x.proc)
     else:

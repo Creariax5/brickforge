@@ -9,9 +9,9 @@ DEPOT="${DEPOT:-/home/deploy/brickforge-prod}"
 JOURNAL="${JOURNAL:-/home/deploy/brickforge-deploy.log}"
 URL="https://calibrage.claudeforge.app/api/moi"
 
-exec 9>/tmp/brickforge-deploy.lock
-flock -n 9 || exit 0
 cd "$DEPOT" || exit 1
+exec 9>"$DEPOT/.deploy.lock"
+flock -n 9 || exit 0
 git fetch -q origin main || exit 1
 avant=$(git rev-parse HEAD)
 apres=$(git rev-parse origin/main)
@@ -20,11 +20,29 @@ apres=$(git rev-parse origin/main)
 
 {
   echo "$(date -Is) $(git log -1 --format='%h %an : %s' "$apres")"
+  if git diff --quiet "$avant" "$apres" -- apps/calibrage deploy/calibrage; then
+    git reset -q --hard "$apres"
+    echo "$(date -Is) aucun changement dans calibrage (${apres:0:7}), pas de reconstruction"
+    rm -f .echec
+    exit 0
+  fi
   git reset -q --hard "$apres"
   if (cd deploy/calibrage && docker compose up -d --build 2>&1 | tail -5; exit "${PIPESTATUS[0]}"); then
-    sleep 5
-    echo "$(date -Is) déployé ${apres:0:7}, $URL -> $(curl -s -o /dev/null -w '%{http_code}' "$URL")"
-    rm -f .echec
+    code="000"
+    for _ in 1 2 3 4 5; do
+      sleep 3
+      code=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$URL" || true)
+      [ "$code" = "200" ] && break
+    done
+    if [ "$code" = "200" ]; then
+      echo "$(date -Is) déployé ${apres:0:7}, $URL -> $code"
+      rm -f .echec
+    else
+      echo "$(date -Is) ÉCHEC santé ${apres:0:7} ($URL -> $code) : retour sur ${avant:0:7}"
+      echo "$apres" > .echec
+      git reset -q --hard "$avant"
+      (cd deploy/calibrage && docker compose up -d --build 2>&1 | tail -5) || true
+    fi
   else
     echo "$(date -Is) ÉCHEC de la construction de ${apres:0:7} : on reste sur ${avant:0:7}"
     echo "$apres" > .echec

@@ -16,7 +16,7 @@ function b64f32(b64) {
   return new Float32Array(buf.buffer);
 }
 async function partGeo(part) {
-  if (ASM.geo[part]) return ASM.geo[part];
+  if (part in ASM.geo) return ASM.geo[part];
   if (!ASM.geoPending[part]) {
     ASM.geoPending[part] = api(`/api/parts/${encodeURIComponent(part)}`).then((m) => {
       const g = new THREE.BufferGeometry();
@@ -26,6 +26,10 @@ async function partGeo(part) {
       e.setAttribute("position", new THREE.BufferAttribute(b64f32(m.edges), 3));
       const lo = m.bbox[0], hi = m.bbox[1];
       return (ASM.geo[part] = { mesh: g, edges: e, info: m, center: [(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2] });
+    }).catch((err) => {
+      delete ASM.geoPending[part];
+      if (String(err.message || "").includes("introuvable")) { ASM.geo[part] = null; return null; }
+      return null;
     });
   }
   return ASM.geoPending[part];
@@ -43,8 +47,9 @@ function material(color, state) {
   }
   return ASM.mats[key];
 }
-const EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.55 });
-const EDGE_SEL = new THREE.LineBasicMaterial({ color: 0x00b8ff });
+let _EDGE_MAT = null, _EDGE_SEL = null;
+function edgeMat() { return _EDGE_MAT || (_EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.55 })); }
+function edgeSel() { return _EDGE_SEL || (_EDGE_SEL = new THREE.LineBasicMaterial({ color: 0x00b8ff })); }
 
 // ------------------------------------------------------------------ scène
 
@@ -69,7 +74,7 @@ function makeScene() {
   ASM.three = { renderer, scene, camera, controls, root, box, grid };
   const resize = () => { const w = box.clientWidth, hh = box.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(box); resize();
-  (function loop() { controls.update(); Photo.tick(ASM.three); Photo.render(ASM.three); requestAnimationFrame(loop); })();
+  (function loop() { if (S.tab === "assembler") { controls.update(); Photo.tick(ASM.three); Photo.render(ASM.three); } requestAnimationFrame(loop); })();
 
   // sélection au clic (sans glisser)
   let down = null;
@@ -100,11 +105,12 @@ function partState(p) {
 }
 async function syncObject(p) {
   const g = await partGeo(p.part);
+  if (!g) return;
   let o = ASM.objs[p.id];
   if (!o || o.userData.part !== p.part) {
     if (o) ASM.three.root.remove(o);
     o = new THREE.Group();
-    o.add(new THREE.Mesh(g.mesh), new THREE.LineSegments(g.edges, EDGE_MAT));
+    o.add(new THREE.Mesh(g.mesh), new THREE.LineSegments(g.edges, edgeMat()));
     o.matrixAutoUpdate = false;
     o.userData = { id: p.id, part: p.part };
     ASM.three.root.add(o);
@@ -113,7 +119,7 @@ async function syncObject(p) {
   o.matrix.copy(partMatrix(p.m));
   const st = partState(p);
   o.children[0].material = material(p.color, st);
-  o.children[1].material = st === "sel" ? EDGE_SEL : EDGE_MAT;
+  o.children[1].material = st === "sel" ? edgeSel() : edgeMat();
   o.children[1].visible = st !== "ghost";
   o.visible = !(p.src === "structure" && ASM.structHidden) && !(ASM.step != null && p.step != null && p.step > ASM.step);
 }
@@ -165,14 +171,12 @@ async function renderAssembler() {
   try { await loadAssembly(subject); } finally { ASM.loadingFor = null; }
 }
 async function loadAssembly(subject) {
+  await asmFlushSave();
   for (const o of Object.values(ASM.objs)) ASM.three.root.remove(o);
   ASM.objs = {}; ASM.sel = null; ASM.undo = []; ASM.step = null;
+  let doc = null;
   try {
-    ASM.doc = await api(`/api/subjects/${subject}/assembly`);
-    ASM.doc.subject = subject;
-    $("#asmEmpty").hidden = true;
-    await syncAll();
-    setCam(ASM.cam);
+    doc = await api(`/api/subjects/${subject}/assembly`);
   } catch (e) {
     ASM.doc = null;
     $("#asmEmpty").hidden = false;
@@ -183,7 +187,14 @@ async function loadAssembly(subject) {
         ? [h("span", {}, "Je construis le modèle 3D à partir des pièces reconnues du lancement sélectionné en haut. Tu pourras ensuite remplacer, tourner ou déplacer chaque pièce."),
            h("button", { class: "btn primary", onclick: buildAssembly }, "Construire le modèle 3D")]
         : h("span", {}, "Il faut un lancement et les vues dessus, profil et face.")));
+    asmSide();
+    return;
   }
+  ASM.doc = doc;
+  ASM.doc.subject = subject;
+  $("#asmEmpty").hidden = true;
+  await syncAll();
+  setCam(ASM.cam);
   asmSide();
 }
 async function buildAssembly(arg) {
@@ -297,13 +308,28 @@ function snapshot() {
   if (ASM.undo.length > 150) ASM.undo.shift();
 }
 function asmChanged() {
+  if (!ASM.doc) return;
   $("#asmSave").textContent = "Modifié…";
   clearTimeout(ASM.saveTimer);
+  const saveSubj = ASM.doc.subject, payload = JSON.stringify(ASM.doc);
+  ASM.pendingSave = { subject: saveSubj, payload };
   ASM.saveTimer = setTimeout(async () => {
-    try { await api(`/api/subjects/${ASM.doc.subject}/assembly`, { method: "PUT", body: JSON.stringify(ASM.doc) }); $("#asmSave").textContent = "Enregistré"; }
-    catch (e) { $("#asmSave").textContent = "Échec : " + e.message; }
+    ASM.saveTimer = null;
+    ASM.pendingSave = null;
+    try {
+      await api(`/api/subjects/${saveSubj}/assembly`, { method: "PUT", body: payload });
+      if (ASM.doc && ASM.doc.subject === saveSubj) $("#asmSave").textContent = "Enregistré";
+    } catch (e) { if (ASM.doc && ASM.doc.subject === saveSubj) $("#asmSave").textContent = "Échec : " + e.message; }
   }, 600);
   asmStats();
+}
+async function asmFlushSave() {
+  if (!ASM.saveTimer || !ASM.pendingSave) return;
+  clearTimeout(ASM.saveTimer);
+  ASM.saveTimer = null;
+  const { subject, payload } = ASM.pendingSave;
+  ASM.pendingSave = null;
+  try { await api(`/api/subjects/${subject}/assembly`, { method: "PUT", body: payload }); } catch (e) { /* */ }
 }
 async function asmEdit(fn) {
   const p = selPart(); if (!p) return;

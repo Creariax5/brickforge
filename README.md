@@ -12,6 +12,8 @@ Cahier des charges : `docs/cahier-des-charges-photo-to-brick.md`.
 | `projets/copilote/` | `copilote` | modèle qui apprend où accrocher la pièce suivante (notes 26 à 30) |
 | `projets/designs/` | `designs` | premières conceptions pièce par pièce (tortue, chèvres) |
 | `moteur/brickforge/` | `brickforge` | bibliothèque commune : LDraw, OMR, `buildcheck`, rendus, pipeline photo |
+| `moteur/brickagent/` | `brickagent` | fork MIT de BrickAgent (BrickBench) : construction en Python, connecteurs BrickNet, gravité ; `pip install -e moteur/brickagent`, puis `source scripts/brickagent_env.sh` |
+| `projets/banc/` | `banc` | banc d'essai : `banc.evaluer` (deux contrôleurs) et `banc.rendre` (rendu BrickAgent de tout .ldr/.mpd) |
 | `research/` | | cahier de recherche (notes et figures) |
 | `docs/`, `scripts/`, `imgs/`, `creations/` | | cahiers des charges, scripts, sujets, modèles du bac à sable |
 
@@ -21,7 +23,7 @@ Les données (`data/`) restent hors dépôt, à la racine.
 ```
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/pip install -e .      # rend importables brickforge, lab, calibrage, atelier, copilote, designs
+.venv/bin/pip install -e .      # rend importables brickforge, lab, calibrage, atelier, copilote, designs, banc
 ```
 Le premier lancement télécharge le modèle de détourage rembg (~180 Mo, dans `~/.rembg`).
 
@@ -83,11 +85,12 @@ créer `research/notes/NN-titre.md` avec un en-tête :
 ```
 ---
 title: …
-date: 2026-11-25
+date: AAAA-MM-JJ                       (date de création)
 authors: Prénom Nom, Claude (Anthropic)
 status: en cours | terminé | écarté | archivé
 summary: une phrase
-cover: /research/assets/image.png   (ou /thumb/imgs/<sujet>/<vue>.jpeg?w=640)
+cover: /research/assets/NN-cover.jpg    (toujours une image de présentation)
+tags: …
 metrics: Libellé=valeur ; Autre=valeur
 live: training | compare            (optionnel : suivi en direct intégré)
 subject: lego_tortue                (pour live: compare)

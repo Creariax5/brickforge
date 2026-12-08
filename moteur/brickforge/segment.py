@@ -65,10 +65,14 @@ def segment(img: np.ndarray, mask, points_per_side: int = 48, model: str = "mobi
 
 def filter_subject(masks: list[dict], mask: np.ndarray) -> list[dict]:
     # On ne garde que les segments à l'intérieur du sujet, et pas le sujet entier
-    area_subject = (mask > 0).sum()
+    area_subject = int((mask > 0).sum())
+    if area_subject == 0:
+        return []
     keep = []
     for m in masks:
         seg = m["segmentation"]
+        if not seg.any():
+            continue
         inside = (mask[seg] > 0).mean()
         if inside > 0.9 and m["area"] < 0.25 * area_subject:
             keep.append(m)
@@ -96,6 +100,8 @@ def main() -> None:
     args = ap.parse_args()
 
     full = cv2.imread(str(args.image))
+    if full is None:
+        raise FileNotFoundError(f"image illisible : {args.image}")
     s = SAM_WIDTH / max(full.shape[:2])
     img = cv2.resize(full, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
     t = time.time()

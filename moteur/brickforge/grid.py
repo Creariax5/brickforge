@@ -132,8 +132,10 @@ def _fit_group(pts: np.ndarray, p: float, th: float) -> tuple[float, float, np.n
         A[0::2, 0] = 1; A[0::2, 2] = ij[:, 0]; A[0::2, 3] = -ij[:, 1]
         A[1::2, 1] = 1; A[1::2, 2] = ij[:, 1]; A[1::2, 3] = ij[:, 0]
         sol, *_ = np.linalg.lstsq(A, pts.reshape(-1), rcond=None)
-        origin = sol[:2]
-        p, th = float(np.hypot(sol[2], sol[3])), float(np.arctan2(sol[3], sol[2]))
+        p_new, th_new = float(np.hypot(sol[2], sol[3])), float(np.arctan2(sol[3], sol[2]))
+        if p_new < 1e-6:
+            break
+        origin, p, th = sol[:2], p_new, th_new
     uv = _lattice_coords(pts, p, th, origin)
     resid = float(np.mean(np.linalg.norm(uv - np.round(uv), axis=1)))
     # ramener θ dans [0, 90°) en choisissant l'axe correspondant
@@ -151,6 +153,8 @@ def local_grids(centers: np.ndarray, r_stud: float) -> tuple[float, list[dict], 
     Retourne (pas global, groupes, label par tenon (-1 = non rattaché)).
     """
     n = len(centers)
+    if n == 0:
+        return r_stud / 0.3, [], np.zeros(0, dtype=int)
     d = centers[:, None, :] - centers[None, :, :]
     dist = np.linalg.norm(d, axis=2)
     np.fill_diagonal(dist, np.inf)
@@ -197,8 +201,14 @@ def local_grids(centers: np.ndarray, r_stud: float) -> tuple[float, list[dict], 
     for members in groups:
         pts = centers[members]
         if len(members) >= 2:
-            sub = d[np.ix_(members, members)][adj[np.ix_(members, members)]]
-            th = _mean_angle90(_angle90(sub)) if len(sub) else 0.0
+            sub_adj = d[np.ix_(members, members)][adj[np.ix_(members, members)]]
+            sub_diag = d[np.ix_(members, members)][diag[np.ix_(members, members)]]
+            angs_g = []
+            if len(sub_adj):
+                angs_g.append(_angle90(sub_adj))
+            if len(sub_diag):
+                angs_g.append(np.mod(_angle90(sub_diag) - np.pi / 4, np.pi / 2))
+            th = _mean_angle90(np.concatenate(angs_g)) if angs_g else 0.0
         else:
             th = 0.0
         gp, gth, go, res = _fit_group(pts, p, th) if len(members) >= 2 else (p, 0.0, pts[0], 0.0)
@@ -243,6 +253,8 @@ def local_grids(centers: np.ndarray, r_stud: float) -> tuple[float, list[dict], 
 
 def extent_in_lattice(mask: np.ndarray, p: float, th: float) -> tuple[float, float]:
     ys, xs = np.nonzero(mask)
+    if not len(xs):
+        return 0.0, 0.0
     c, s = np.cos(th), np.sin(th)
     u = xs * c + ys * s
     v = -xs * s + ys * c

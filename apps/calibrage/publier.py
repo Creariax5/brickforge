@@ -42,7 +42,7 @@ def _reglage(nom, defaut=None):
     if env.is_file():
         for ligne in env.read_text().splitlines():
             if ligne.startswith(nom + "="):
-                return ligne.split("=", 1)[1].strip()
+                return ligne.split("=", 1)[1].strip().strip("\"'")
     return defaut
 
 
@@ -85,7 +85,7 @@ def differences(local, distant, reactiver=False, remplacer=False):
         if d is not None and not d["actif"] and e["actif"] and not reactiver:
             bloques.append(i)
             continue
-        image = d is None or d["image"] != e["image"]
+        image = e["image"] is not None and (d is None or d["image"] != e["image"])
         if image and d is not None and not remplacer and _votes(d, config.VUE_DEFAUT) != 0:
             proteges.append((i, config.VUE_DEFAUT, _votes(d, config.VUE_DEFAUT)))
             image = False
@@ -93,7 +93,7 @@ def differences(local, distant, reactiver=False, remplacer=False):
         if image or infos:
             elements.append((i, image))
         for vue, h in e["vues"].items():
-            if d is None or (d["vues"].get(vue) != h):
+            if h is not None and (d is None or (d["vues"].get(vue) != h)):
                 if d is not None and vue in d["vues"] and not remplacer and _votes(d, vue) != 0:
                     proteges.append((i, vue, _votes(d, vue)))
                     continue
@@ -135,6 +135,9 @@ def publier(essai=False, reactiver=False, remplacer=False):
             item = {"id": i, **{c: e[c] for c in ("type", "sujet", "parent", "meta", "famille", "actif")}}
             if image:
                 item["image_base64"] = _b64(images[i])
+                ext = Path(images[i]).suffix.lstrip(".").lower()
+                if ext:
+                    item["extension"] = ext
             lot.append(item)
         dist.appel("/api/admin/elements", {"elements": lot})
     for k in range(0, len(vues), PAQUET):

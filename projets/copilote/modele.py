@@ -93,11 +93,13 @@ class Donnees:
         b = self.x[i].clone()
         if augmente:
             c = b[:, 1:1 + self.K * self.CT].view(n, self.K, self.CT)
-            for _ in range(3):                               # 0 à 3 quarts de tour (sans branche : torch.where)
-                s = torch.from_numpy(rng.random(n) < 0.5).to(self.dev)[:, None]
-                X, Z, O = c[:, :, 2], c[:, :, 4], c[:, :, 5]
-                nX, nZ, nO = torch.where(s, self.TZ[Z], X), torch.where(s, self.TX[X], Z), torch.where(s, self.TO[O], O)
-                c[:, :, 2], c[:, :, 4], c[:, :, 5] = nX, nZ, nO
+            q = rng.integers(0, 4, n)                        # 0, 1, 2 ou 3 quarts de tour (uniforme)
+            for bit, reps in ((1, 1), (2, 2)):
+                s = torch.from_numpy((q & bit) != 0).to(self.dev)[:, None]
+                for _ in range(reps):
+                    X, Z, O = c[:, :, 2], c[:, :, 4], c[:, :, 5]
+                    nX, nZ, nO = torch.where(s, self.TZ[Z], X), torch.where(s, self.TX[X], Z), torch.where(s, self.TO[O], O)
+                    c[:, :, 2], c[:, :, 4], c[:, :, 5] = nX, nZ, nO
         return b
 
 
@@ -141,13 +143,13 @@ def entrainer(jeu: Path, sortie: Path, pas: int, lot: int, lr: float, d: int, co
     n_par = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.05, betas=(0.9, 0.95))
     rng = np.random.default_rng(0)
-    journal = (sortie / "journal.jsonl").open("a")
-    meilleur, t0 = float("inf"), time.time()
-    print(f"appareil {dev} ; {n_par / 1e6:.1f} M paramètres ; {len(tr)} questions d'entraînement, {len(va)} de validation", flush=True)
     if banc:                                         # banc d'essai : pas par seconde, puis on s'arrête
         for s in range(banc + 5):
             if s == 5:
-                torch.mps.synchronize() if dev.type == "mps" else None
+                if dev.type == "cuda":
+                    torch.cuda.synchronize()
+                elif dev.type == "mps":
+                    torch.mps.synchronize()
                 t0 = time.time()
             l, _, _ = perte(model, tr.lot(lot, rng), tr.RT)
             opt.zero_grad(set_to_none=True)
@@ -158,27 +160,28 @@ def entrainer(jeu: Path, sortie: Path, pas: int, lot: int, lr: float, d: int, co
         print(json.dumps({"lot": lot, "d": d, "couches": couches, "bf16": AUTOCAST, "pas_par_s": round(1 / dt, 2),
                           "questions_par_s": round(lot / dt)}), flush=True)
         return
-    for s in range(1, pas + 1):
-        f = min(1.0, s / 1000) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / pas)))   # échauffement puis cosinus
-        for g in opt.param_groups:
-            g["lr"] = lr * max(f, 0.02)
-        l, _, _ = perte(model, tr.lot(lot, rng), tr.RT)
-        opt.zero_grad(set_to_none=True)
-        l.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
-        if s % 100 == 0:
-            el = time.time() - t0
-            print(f"pas {s}/{pas} perte {l.item():.3f} ; {s / el:.1f} pas/s ; reste {(pas - s) * el / s / 60:.0f} min", flush=True)
-        if s % mesure_tous == 0 or s == pas:
-            m = mesurer(model, va, tr.RT)
-            m.update({"pas": s, "perte_train": round(l.item(), 4), "minutes": round((time.time() - t0) / 60, 1)})
-            journal.write(json.dumps(m) + "\n")
-            journal.flush()
-            print(json.dumps(m), flush=True)
-            if m["perte"] < meilleur:
-                meilleur = m["perte"]
-                torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, sortie / "modele.pt")
+    with (sortie / "journal.jsonl").open("a") as journal:
+        for s in range(1, pas + 1):
+            f = min(1.0, s / 1000) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / pas)))   # échauffement puis cosinus
+            for g in opt.param_groups:
+                g["lr"] = lr * max(f, 0.02)
+            l, _, _ = perte(model, tr.lot(lot, rng), tr.RT)
+            opt.zero_grad(set_to_none=True)
+            l.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            if s % 100 == 0:
+                el = time.time() - t0
+                print(f"pas {s}/{pas} perte {l.item():.3f} ; {s / el:.1f} pas/s ; reste {(pas - s) * el / s / 60:.0f} min", flush=True)
+            if s % mesure_tous == 0 or s == pas:
+                m = mesurer(model, va, tr.RT)
+                m.update({"pas": s, "perte_train": round(l.item(), 4), "minutes": round((time.time() - t0) / 60, 1)})
+                journal.write(json.dumps(m) + "\n")
+                journal.flush()
+                print(json.dumps(m), flush=True)
+                if m["perte"] < meilleur:
+                    meilleur = m["perte"]
+                    torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, sortie / "modele.pt")
 
 
 if __name__ == "__main__":

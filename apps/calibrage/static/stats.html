@@ -20,7 +20,10 @@
 <script>
 const pc = (x) => x == null ? '—' : Math.round(100 * x) + ' %';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-fetch('api/stats').then((r) => r.json()).then((s) => {
+fetch('api/stats').then(async (r) => {
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}).then((s) => {
   document.querySelector('#resume').textContent =
     s.votes + ' votes · ' + s.elements + ' modèles · accord entre humains ' + pc(s.inter_humains.accord) +
     ' (sur ' + s.inter_humains.paires_de_votes + ' paires de votes) · ' + s.paires_avec_majorite + ' paires avec une majorité nette';
@@ -31,10 +34,13 @@ fetch('api/stats').then((r) => r.json()).then((s) => {
   document.querySelector('#t-juges').innerHTML = js.length ? '<tr><th>Juge</th><th>Accord</th><th>Paires</th></tr>' +
     js.map(([j, a]) => '<tr><td>' + esc(j) + '</td><td>' + pc(a.taux) + '</td><td>' + (a.accord + a.desaccord + a.egal) + '</td></tr>').join('')
     : '<tr><td>Aucun juge IA importé pour l’instant.</td></tr>';
+  const titres = { beaute: 'Beauté', ressemblance: 'Ressemblance' };
   document.querySelector('#classements').innerHTML = Object.entries(s.classements).map(([q, l]) =>
-    '<div><h2>' + (q === 'beaute' ? 'Beauté' : 'Ressemblance') + '</h2><table><tr><th></th><th>Modèle</th><th>Score</th><th>Comparaisons</th></tr>' +
+    '<div><h2>' + (titres[q] || esc(q)) + '</h2><table><tr><th></th><th>Modèle</th><th>Score</th><th>Comparaisons</th></tr>' +
     l.map((e) => '<tr><td><img src="' + esc(e.url) + '" loading="lazy"></td><td>' + esc(e.id) + '<br><span class="tag ' + esc(e.type) + '">' + esc(e.type) + '</span> ' + esc(e.sujet) +
       '</td><td>' + Math.round(e.score) + ' ± ' + Math.round(e.incertitude) + '</td><td>' + e.comparaisons + '</td></tr>').join('') + '</table></div>').join('');
+}).catch((e) => {
+  document.querySelector('#resume').textContent = 'Erreur de chargement : ' + e.message;
 });
 </script>
 </body>

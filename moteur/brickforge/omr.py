@@ -34,15 +34,19 @@ def _safe(name: str) -> str:
 
 def parse_mpd(path: Path) -> tuple[str, dict[str, list[str]]]:
     files, cur, order = {}, None, []
-    text = path.read_text(errors="ignore")
-    if not any(l.startswith("0 FILE ") for l in text.splitlines()):   # .ldr simple, sans sous-modèles
+    text = path.read_text(errors="ignore").lstrip("\ufeff")
+    has_file = any(re.match(r"^\s*0\s+FILE\s+", l, re.I) for l in text.splitlines())
+    if not has_file:   # .ldr simple, sans sous-modèles
         text = f"0 FILE {path.stem}.ldr\n" + text
     for line in text.splitlines():
         line = line.rstrip("\r")
-        if line.startswith("0 FILE "):
-            cur = _key(line[7:])
+        m_file = re.match(r"^\s*0\s+FILE\s+(.+)$", line, re.I)
+        if m_file:
+            cur = _key(m_file.group(1))
             files[cur] = []
             order.append(cur)
+        elif re.match(r"^\s*0\s+NOFILE\b", line, re.I):
+            cur = None
         elif cur is not None:
             files[cur].append(line)
     return order[0], files
@@ -50,8 +54,10 @@ def parse_mpd(path: Path) -> tuple[str, dict[str, list[str]]]:
 
 def _write_embedded(files: dict[str, list[str]]) -> dict[str, str]:
     """Écrit les pièces embarquées (.dat) dans data/ldraw/omr_parts ; renvoie nom MPD → identifiant."""
+    from . import ldlib
     EMBED.mkdir(parents=True, exist_ok=True)
     ids = {n: _safe(n)[:-4] for n in files if n.endswith(".dat")}
+    wrote = False
     for n, lines in files.items():
         if not n.endswith(".dat"):
             continue
@@ -62,6 +68,10 @@ def _write_embedded(files: dict[str, list[str]]) -> dict[str, str]:
                 l = " ".join(tok[:14] + [ids[_key(" ".join(tok[14:]))] + ".dat"])
             out.append(l)
         (EMBED / (ids[n] + ".dat")).write_text("\n".join(out) + "\n")
+        wrote = True
+    if wrote:
+        ldlib._triangles.cache_clear()
+        ldlib._edges.cache_clear()
     return ids
 
 
@@ -70,7 +80,10 @@ def flatten(main: str, files: dict[str, list[str]]) -> list[dict]:
     parts: list[dict] = []
     step = [0]
 
-    def walk(name: str, R: np.ndarray, t: np.ndarray, color: int, sub: str):
+    def walk(name: str, R: np.ndarray, t: np.ndarray, color: int, sub: str, seen: frozenset[str]):
+        if name in seen:
+            return
+        seen = seen | {name}
         lines = files[name]
         had = False
         for l in lines:
@@ -84,7 +97,10 @@ def flatten(main: str, files: dict[str, list[str]]) -> list[dict]:
                 continue
             if tok[0] != "1" or len(tok) < 15:
                 continue
-            c = int(tok[1])
+            try:
+                c = int(tok[1], 0)
+            except ValueError:
+                c = 16
             c = color if c == 16 else c
             pos = np.array(list(map(float, tok[2:5])))
             m = np.array(list(map(float, tok[5:14]))).reshape(3, 3)
@@ -93,7 +109,7 @@ def flatten(main: str, files: dict[str, list[str]]) -> list[dict]:
             if ref in files and not ref.endswith(".dat"):
                 if had:                       # le sous-modèle se construit à part, avant d'être posé
                     step[0] += 1
-                walk(ref, Rw, tw, c, ref.removesuffix(".ldr"))
+                walk(ref, Rw, tw, c, ref.removesuffix(".ldr"), seen)
                 had = True                    # sa pose compte dans l'étape courante du parent
                 continue
             part = embedded.get(ref) or ref.removesuffix(".dat")
@@ -103,7 +119,7 @@ def flatten(main: str, files: dict[str, list[str]]) -> list[dict]:
         if had:
             step[0] += 1
 
-    walk(main, np.eye(3), np.zeros(3), 16, main.removesuffix(".ldr"))
+    walk(main, np.eye(3), np.zeros(3), 16, main.removesuffix(".ldr"), frozenset())
     for i, p in enumerate(parts):
         p["id"] = f"o{i + 1}"
         p["src"] = "omr"
@@ -123,9 +139,12 @@ def import_set(mpd: Path, subject: str, photo: str | None = None) -> dict:
            "steps": max((p["step"] for p in parts), default=-1) + 1, "parts": parts}
     (d / "assemblage.json").write_text(json.dumps(asm, ensure_ascii=False, indent=1))
     if photo:
+        import urllib.parse
         import urllib.request
         req = urllib.request.Request(photo, headers={"User-Agent": "brickforge/0.1"})
-        (d / ("photo" + Path(photo).suffix)).write_bytes(urllib.request.urlopen(req, timeout=30).read())
+        suffix = Path(urllib.parse.urlparse(photo).path).suffix or ".jpg"
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            (d / ("photo" + suffix)).write_bytes(resp.read())
     return asm
 
 

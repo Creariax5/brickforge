@@ -11,7 +11,6 @@ images de synthèse dans research/assets/09-*.png.
 import json
 import re
 from collections import Counter, defaultdict
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -29,7 +28,10 @@ VX, VY = 10.0, 4.0           # voxel : demi-tenon en largeur/profondeur, demi-pl
 
 def ldcolors():
     cols = {}
-    for l in (ROOT / "data" / "ldraw" / "LDConfig.ldr").read_text(errors="ignore").splitlines():
+    cfg = ROOT / "data" / "ldraw" / "LDConfig.ldr"
+    if not cfg.exists():
+        return cols
+    for l in cfg.read_text(errors="ignore").splitlines():
         m = re.match(r"0 !COLOUR (\S+)\s+CODE\s+(\d+)\s+VALUE\s+#([0-9A-Fa-f]{6})", l)
         if m:
             cols[int(m.group(2))] = (m.group(1).replace("_", " "), m.group(3))
@@ -43,7 +45,8 @@ _titles = {}
 def title(part):
     if part not in _titles:
         f = _find(part + ".dat")
-        _titles[part] = f.read_text(errors="ignore").splitlines()[0][2:].strip() if f else part
+        lines = f.read_text(errors="ignore").splitlines() if f else []
+        _titles[part] = lines[0][2:].strip() if lines else part
     return _titles[part]
 
 
@@ -217,39 +220,45 @@ def analyse():
     idx = {r["num"]: r for r in json.loads((OMR / "index.json").read_text())}
     import sqlite3
     db = sqlite3.connect(ROOT / "data" / "rebrickable" / "rb.sqlite")
-    nums = [r[0] for r in db.execute("SELECT num FROM sets WHERE theme LIKE 'BrickHeadz%' ORDER BY year, num") if r[0] in idx]
-    figures, grids, extras = [], [], Counter()
-    for num in nums:
-        d = model_json(num)
-        if not d:
-            print("absent", num)
-            continue
-        parts = [p for p in d["parts"] if "LSynth" not in title(p["part"])]      # ficelles/toiles en segments : pas des pièces
-        figs, small = split_figures(parts)
-        for s in small:
-            extras[len(s)] += 1
-        for k, fig in enumerate(figs):
-            nf, front, size, body = normalize(fig)
-            g = voxelize(nf)
-            grids.append(g)
-            heights = Counter(int(-p["m"][1] // 8) for p in nf)
-            figures.append({
-                "num": num, "set": idx[num]["name"], "fig": k, "nfigs": len(figs), "year": db.execute("SELECT year FROM sets WHERE num=?", (num,)).fetchone()[0],
-                "parts": len(nf), "front": f"{'+' if front[1] > 0 else '-'}{front[0]}",
-                "size_studs": [round(size[0] / 20, 1), round(size[2] / 20, 1)], "height_plates": round(size[1] / 8, 1), **body,
-                "colors": Counter(p["color"] for p in nf).most_common(),
-                "part_list": Counter(p["part"] for p in nf).most_common(),
-                "placed": [{"part": p["part"], "color": p["color"], "m": p["m"]} for p in nf],
-            })
-            print(f"{num} {idx[num]['name'][:30]:30} fig{k} {len(nf):3} pièces  face {figures[-1]['front']}  "
-                  f"tête {body['head_studs']} tenons, {figures[-1]['height_plates']} plates, décors {body['props_parts']}", flush=True)
+    try:
+        nums = [r[0] for r in db.execute("SELECT num FROM sets WHERE theme LIKE 'BrickHeadz%' ORDER BY year, num") if r[0] in idx]
+        figures, grids, extras = [], [], Counter()
+        for num in nums:
+            d = model_json(num)
+            if not d:
+                print("absent", num)
+                continue
+            parts = [p for p in d["parts"] if "LSynth" not in title(p["part"])]      # ficelles/toiles en segments : pas des pièces
+            figs, small = split_figures(parts)
+            for s in small:
+                extras[len(s)] += 1
+            for k, fig in enumerate(figs):
+                nf, front, size, body = normalize(fig)
+                g = voxelize(nf)
+                grids.append(g)
+                figures.append({
+                    "num": num, "set": idx[num]["name"], "fig": k, "nfigs": len(figs), "year": db.execute("SELECT year FROM sets WHERE num=?", (num,)).fetchone()[0],
+                    "parts": len(nf), "front": f"{'+' if front[1] > 0 else '-'}{front[0]}",
+                    "size_studs": [round(size[0] / 20, 1), round(size[2] / 20, 1)], "height_plates": round(size[1] / 8, 1), **body,
+                    "colors": Counter(p["color"] for p in nf).most_common(),
+                    "part_list": Counter(p["part"] for p in nf).most_common(),
+                    "placed": [{"part": p["part"], "color": p["color"], "m": p["m"]} for p in nf],
+                })
+                print(f"{num} {idx[num]['name'][:30]:30} fig{k} {len(nf):3} pièces  face {figures[-1]['front']}  "
+                      f"tête {body['head_studs']} tenons, {figures[-1]['height_plates']} plates, décors {body['props_parts']}", flush=True)
+    finally:
+        db.close()
+    stacked = np.stack(grids) if grids else np.zeros((0, 24, 96, 24), np.int16)
     (OUT / "figures.json").write_text(json.dumps(figures, ensure_ascii=False))
-    np.savez_compressed(OUT / "grids.npz", grids=np.stack(grids), keys=np.array([f"{f['num']}#{f['fig']}" for f in figures]))
-    return figures, np.stack(grids)
+    np.savez_compressed(OUT / "grids.npz", grids=stacked, keys=np.array([f"{f['num']}#{f['fig']}" for f in figures]))
+    return figures, stacked
 
 
 def report(figures, grids):
     import cv2
+    if not figures:
+        return {"n": 0}
+    ASSETS.mkdir(parents=True, exist_ok=True)
     n = len(figures)
     occ = (grids >= 0)
     # 1. galerie des vues de face

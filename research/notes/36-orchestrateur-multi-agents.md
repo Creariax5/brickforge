@@ -4,7 +4,7 @@ date: 2026-12-06
 authors: Enzo BAZIN, Antigravity (Google DeepMind)
 status: en cours
 summary: "On introduit un orchestrateur multi-agents (Architecte -> sous-agents isolés par membre en vagues parallèles -> agrégation vérifiée par buildcheck -> Juge amnésique -> Finitions avec garde-fou anti-régression) couplé à un mode strict permanent de l'Atelier (rejet immédiat si une pièce vole, traverse ou sort de sa boîte). Premier essai complet hors BrickHeadz sur un piano droit avec tabouret : 94 pièces, 132 liaisons, contrôle vert, reconnaissance à l'aveugle passant de 92 % (68/100) à 98 % (84/100) après finitions."
-cover: /research/assets/31-cover.png
+cover: /research/assets/36-cover.png
 tags: orchestrateur, multi-agents, atelier, mode strict, buildcheck, juge amnésique, objet libre
 metrics: piano droit = 94 pièces, 132 liaisons, 0 collision, 0 pièce volante ; juge amnésique = 92 % → 98 % (score 68 → 84/100, beauté 6,5 → 8,5/10) ; agrégation = 0 conflit sur 2 vagues
 ---
@@ -41,11 +41,11 @@ Socle : plaque 8 × 8 beige (`41539`, `x ∈ [-4, 4]`, `z ∈ [-4, 4]`). Validat
 ### Rendus isolés de chaque sous-agent
 | Vague 1 — `caisse_basse` (+22 pièces) | Vague 1 — `tabouret` (+17 pièces) |
 |---|---|
-| ![Caisse basse](/research/assets/31-vague1-caisse-basse.png) | ![Tabouret](/research/assets/31-vague1-tabouret.png) |
+| ![Caisse basse](/research/assets/36-vague1-caisse-basse.png) | ![Tabouret](/research/assets/36-vague1-tabouret.png) |
 
 | Vague 2 — `clavier` (+12 pièces) | Vague 2 — `caisse_haute` (+33 pièces) |
 |---|---|
-| ![Clavier](/research/assets/31-vague2-clavier.png) | ![Caisse haute](/research/assets/31-vague2-caisse-haute.png) |
+| ![Clavier](/research/assets/36-vague2-clavier.png) | ![Caisse haute](/research/assets/36-vague2-caisse-haute.png) |
 
 ## Résultats chiffrés : agrégation, Juge amnésique et finitions
 Les deux vagues ont fusionné **sans aucun conflit** (`0` pièce volante, `0` collision sur 85 pièces et 119 liaisons).
@@ -53,7 +53,7 @@ Les deux vagues ont fusionné **sans aucun conflit** (`0` pièce volante, `0` co
 ### Avant / Après finitions
 | Avant finitions — Agrégé (v5, 85 pièces) | Après finitions — Final retenu (v26, 94 pièces) |
 |---|---|
-| ![Avant finitions](/research/assets/31-avant-finitions.png) | ![Final](/research/assets/31-final.png) |
+| ![Avant finitions](/research/assets/36-avant-finitions.png) | ![Final](/research/assets/36-final.png) |
 
 | Mesure | Avant finitions (Agrégé) | Après finitions (Final) | Évolution |
 |---|---|---|---|

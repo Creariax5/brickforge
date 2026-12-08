@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import time
 from pathlib import Path
 from brickforge.racine import RACINE
@@ -61,11 +60,15 @@ def build_scene(rng) -> list[dict]:
     t = Target(frac=frac, x0=-260.0, z0=-260.0, center=np.zeros(3), cams={}, views={})
     import brickforge.builder as B
     # variété : on fait varier les réglages du constructeur d'une scène à l'autre
-    B.PIECE_COST = float(rng.uniform(0.15, 0.6))
-    B.STUD_SHOWN = float(rng.uniform(0.0, 0.8))
-    b = Builder(t, log=lambda *a: None)
-    b.run(max_parts=int(rng.integers(30, 160)))
-    return b.placed
+    old_cost, old_stud = B.PIECE_COST, B.STUD_SHOWN
+    try:
+        B.PIECE_COST = float(rng.uniform(0.15, 0.6))
+        B.STUD_SHOWN = float(rng.uniform(0.0, 0.8))
+        b = Builder(t, log=lambda *a: None)
+        b.run(max_parts=int(rng.integers(30, 160)))
+        return b.placed
+    finally:
+        B.PIECE_COST, B.STUD_SHOWN = old_cost, old_stud
 
 
 def build_scene_random(rng) -> list[dict]:
@@ -150,6 +153,9 @@ def scene_triangles(placed):
         tris.append(w)
         owner.append(np.full(len(w), n, np.int32))
         cols.append(np.repeat(np.array([colors.code_bgr(p["color"])], np.float32), len(w), 0))
+    if not tris:
+        return (np.zeros((0, 3, 3), np.float32), np.zeros(0, np.int32),
+                np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32))
     tris = np.concatenate(tris)
     nrm = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-9

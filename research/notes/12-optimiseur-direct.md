@@ -7,7 +7,7 @@ cover: /research/assets/12-cover.jpg
 summary: Regarder l'algorithme poser les pièces une à une sur la forme visée (maillage Hunyuan3D ou BrickHeadz officielle), avec la couche en cours et les silhouettes qui montent vers l'objectif de 90 %.
 tags: brickheadz, optimisation, construction, direct
 live: fill-live
-metrics: objectif = silhouettes ≥ 90 % ; rien ne vole (accroches réelles)
+metrics: Objectif=silhouettes ≥ 90 % ; Contrôle=rien ne vole (accroches réelles)
 ---
 
 ## Ce que montre la page
@@ -25,3 +25,6 @@ metrics: objectif = silhouettes ≥ 90 % ; rien ne vole (accroches réelles)
 | **passes** | Nombre de balayages de bas en haut. |
 
 La méthode est détaillée dans la note 11, section « Remplissage optimisé ». Le code est dans `brickforge/fill.py`, la page appelle `app/fill_live.py`.
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `app/fill_live.py` est maintenant `apps/lab/fill_live.py`, `brickforge/fill.py` est `moteur/brickforge/fill.py`.*

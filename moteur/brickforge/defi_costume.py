@@ -12,7 +12,6 @@ Repère LDraw : y vers le bas (le haut de la tête est vers y négatif), l'avant
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from brickforge.racine import RACINE
 
 from brickforge import fill as F
@@ -146,6 +145,8 @@ def build(steps=("recolor", "accessory", "shirt", "collar", "sideburns", "fringe
     if "fringe" in steps:
         P = fringe(P)
     if "parting" in steps:
+        if "fringe" not in steps:
+            raise ValueError("l'étape 'parting' suppose l'étape 'fringe' au préalable")
         P = parting(P)
     return P
 
@@ -198,7 +199,9 @@ def publish():
         rep = save(P, name=title.split(" ")[0])
         vs.append({"title": title, "sub": sub, "placed": P, "check": rep})
         print(title, rep)
-    (ROOT / "research" / "assets" / "17-defi.json").write_text(json.dumps({"versions": vs}))
+    out_p = ROOT / "research" / "assets" / "17-defi.json"
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps({"versions": vs}))
 
 
 if __name__ == "__main__":

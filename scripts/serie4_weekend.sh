@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# ATTENTION : script HISTORIQUE (série 4, week-end du 5-7/12/2026), gardé pour mémoire. Ne pas relancer tel quel :
+# il tourne sur la copie du Mac (~/brickforge-copilote, ancienne disposition brickforge/copilote/), avec des
+# environnements Python et des données hors dépôt (data/copilote/jeu2, procbrick, …). À adapter avant toute nouvelle série.
+#
 # File du week-end (Série 4) : données élargies (OMR intra-étapes + sous-modèles + ProcBrick 100k),
 # pointeur sur les vrais points de la porteuse, passage à l'échelle (17M / 42M / 92M), spécialisation BrickHeadz,
 # puis analyse appariée (3 000 questions) et mesure survie/collisions (à la BrickNet, avec et sans buildcheck).
@@ -31,6 +35,14 @@ run_train() {
     log "SKIP $nom (déjà fini)"
     return 0
   fi
+  local prev="" arg
+  for arg in "$@"; do
+    if [ "$prev" = "--init" ] && [ ! -f "$arg" ]; then
+      log "ERREUR $nom : checkpoint --init absent ($arg)"
+      return 1
+    fi
+    prev="$arg"
+  done
   log "START $nom ($*)"
   PYTHONWARNINGS=ignore "$PY" -u -m brickforge.copilote.variantes \
     --nom "$nom" --jeu "$JEU" --sortie "$OUT" "$@" \
@@ -46,8 +58,8 @@ run_train() {
 
 log "=== DEBUT SERIE 4 WEEK-END ==="
 
-# Figer la version du module pour analyse.py
-cp brickforge/copilote/variantes.py brickforge/copilote/variantes_s4.py
+# Figer la version du module pour analyse.py (sans écraser si déjà figée)
+[ -f brickforge/copilote/variantes_s4.py ] || cp brickforge/copilote/variantes.py brickforge/copilote/variantes_s4.py
 
 # ------------------------------------------------------------------ PHASE 0 : DONNEES (~40 min)
 if [ ! -f "$AUG/train_etapes.npy" ] || [ ! -f "$AUG/train_sous.npy" ] || [ ! -f "$AUG/train_bh.npy" ]; then

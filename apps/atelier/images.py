@@ -6,10 +6,13 @@ Chaque image a une nature :
   inspiration  concept Gemini (ou autre IA) : guide la conception, jamais cible d'une mesure publiée (CONTRIBUTING §2).
 
 Fichiers : data/atelier/<modèle>/images/<nom>.<ext>, son masque <nom>.mask.png, et l'index dans model.json["images"].
+
+Bibliothèque, sans commande : importée par atelier.tools et atelier.compare.
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -21,6 +24,11 @@ from atelier import colors
 KINDS = ("photo", "reference", "inspiration")
 
 
+def safe_name(name: str) -> str:
+    """Nom d'image utilisable comme nom de fichier : « 3/4 » → « 3-4 » (ni dossier, ni chemin)."""
+    return re.sub(r"[^\w.-]+", "-", str(name)).strip("-.") or "image"
+
+
 def register(m, path: str, name: str | None = None, kind: str = "inspiration") -> dict:
     src = Path(path).expanduser()
     if not src.exists():
@@ -30,13 +38,17 @@ def register(m, path: str, name: str | None = None, kind: str = "inspiration") -
     img = cv2.imread(str(src))
     if img is None:
         raise ValueError(f"image illisible : {path}")
-    name = name or src.stem.lower()
+    name = safe_name(name or src.stem.lower())
     d = m.dir / "images"
     d.mkdir(parents=True, exist_ok=True)
     dst = d / f"{name}{src.suffix.lower()}"
+    old = m.state.get("images", {}).get(name)
+    if old and old.get("file") and old["file"] != dst.name:
+        (d / old["file"]).unlink(missing_ok=True)
     if src.resolve() != dst.resolve():
         shutil.copyfile(src, dst)
     (d / f"{name}.mask.png").unlink(missing_ok=True)
+    m.state.get("cameras", {}).pop(name, None)
     m.state.setdefault("images", {})[name] = {"file": dst.name, "kind": kind, "size": [img.shape[1], img.shape[0]],
                                              "source": str(src)}
     m.save_state()
@@ -49,6 +61,8 @@ def get(m, name: str):
         raise ValueError(f"image inconnue « {name} » ; images du modèle : {', '.join(imgs) or 'aucune'} (image_load d'abord)")
     info = imgs[name]
     img = cv2.imread(str(m.dir / "images" / info["file"]))
+    if img is None:
+        raise ValueError(f"fichier image introuvable ou illisible : {info['file']}")
     return img, info
 
 
@@ -56,7 +70,9 @@ def mask(m, name: str) -> np.ndarray:
     """Silhouette du sujet (rembg), mise en cache."""
     f = m.dir / "images" / f"{name}.mask.png"
     if f.exists():
-        return cv2.imread(str(f), cv2.IMREAD_GRAYSCALE) > 127
+        cached = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
+        if cached is not None:
+            return cached > 127
     from brickforge.grid import subject_mask
     img, _ = get(m, name)
     mk = subject_mask(img)
@@ -118,7 +134,8 @@ def regions(m, name: str, n: int = 8, box=None) -> tuple[np.ndarray, dict]:
     rng = np.random.default_rng(0)
     samp = X[rng.choice(len(X), min(len(X), 20000), replace=False)]
     crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5)
-    _, _, centers = cv2.kmeans(samp, int(n), None, crit, 3, cv2.KMEANS_PP_CENTERS)
+    k = max(1, min(int(n), len(samp)))
+    _, _, centers = cv2.kmeans(samp, k, None, crit, 3, cv2.KMEANS_PP_CENTERS)
     d = ((X[:, None, :] - centers[None]) ** 2).sum(-1)
     lab_id = d.argmin(1)
     lbl = -np.ones((H, W), int)

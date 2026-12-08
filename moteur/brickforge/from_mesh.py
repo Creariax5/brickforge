@@ -17,7 +17,6 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from scipy import ndimage
 
 from brickforge.bh_build2 import solid
 from brickforge.brickheadz import COLS, OUT
@@ -53,10 +52,13 @@ def to_frame(mesh, yaw=0, plates=27.0):
     c, s = np.cos(th), np.sin(th)
     x, y, z = v[:, 0] * c + v[:, 2] * s, v[:, 1], -v[:, 0] * s + v[:, 2] * c
     lo, hi = np.array([x.min(), y.min(), z.min()]), np.array([x.max(), y.max(), z.max()])
-    k = plates * 8.0 / (hi[1] - lo[1])
+    dy = float(hi[1] - lo[1])
+    if dy <= 1e-9:
+        raise ValueError("maillage plat en hauteur (hi[1] == lo[1])")
+    k = plates * 8.0 / dy
     # axe vertical = centre de la tête (zone 45-90 % de la hauteur), pas de la boîte englobante :
     # une visière ou un accessoire qui dépasse ne doit pas décaler la figurine
-    hgt = (y - lo[1]) / (hi[1] - lo[1])
+    hgt = (y - lo[1]) / dy
     head = (hgt > 0.45) & (hgt < 0.9)
     sel = head if head.sum() > 100 else np.ones_like(head)
     cx = (np.percentile(x[sel], 5) + np.percentile(x[sel], 95)) / 2
@@ -96,7 +98,8 @@ def colored10(mesh, yaw=0, plates=27.0, n=600_000, seed=0):
         rgb = (vc[mesh.faces[fi]] * bary[:, :, None]).sum(1)
     codes, prgb = palette()
     L, PL = _lab(rgb), _lab(prgb)
-    near = np.argmin(((L[:, None, :] - PL[None]) ** 2).sum(-1), 1)
+    from scipy.spatial import cKDTree
+    _, near = cKDTree(PL).query(L)
     ix = np.floor(pts[:, 0] / V + NX / 2).astype(int)
     iy = np.floor(-pts[:, 1] / V).astype(int)
     iz = np.floor(pts[:, 2] / V + NZ / 2).astype(int)
@@ -139,6 +142,7 @@ def run(glb, yaw=0, plates=27.0, ref=None, out_dir=None):
     _, yw, pl, info, m = best
     chk = buildcheck.check(pl)
     out_dir = Path(out_dir or Path(glb).parent)
+    out_dir.mkdir(parents=True, exist_ok=True)
     name = "trellis_" + Path(glb).parent.name.lower().replace("-", "_")[:40]
     to_mpd(pl, name, out_dir / f"{name}.mpd", author="Brick Forge (TRELLIS.2 + couche par couche)")
     res = {"glb": str(glb), "yaw": yw, "plates": plates, "parts": len(pl), **info,

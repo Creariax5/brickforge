@@ -23,3 +23,6 @@ Lecture des vues zone par zone, puis un **script de montage** (`designs/tortue.p
 C'est le modèle le plus proche du concept, mais il a demandé de longues itérations. **Le vérificateur** (`designs/check.py`) garantit qu'aucune pièce ne flotte.
 
 Ouvrir le modèle : [sujet tortue](#/sujet/lego_tortue/modele).
+
+---
+*Erratum (2026-12-06) : chemins mis à jour après le passage en monorepo : `designs/tortue.py` et `designs/check.py` sont maintenant `projets/designs/tortue.py` et `projets/designs/check.py`.*

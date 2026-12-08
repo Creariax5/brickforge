@@ -1,4 +1,7 @@
-"""Couleurs LDraw (data/ldraw/LDConfig.ldr) avec des noms français pour les plus courantes."""
+"""Couleurs LDraw (data/ldraw/LDConfig.ldr) avec des noms français pour les plus courantes.
+
+Bibliothèque, sans commande : importée par les autres modules de l'Atelier (tools, catalog, view, compare…).
+"""
 
 from __future__ import annotations
 
@@ -22,7 +25,7 @@ FR = {
     378: "vert sable", 379: "bleu sable", 484: "orange foncé", 10: "vert vif", 30: "lavande", 31: "lilas",
     47: "transparent", 36: "rouge transparent", 33: "bleu transparent", 46: "jaune transparent",
 }
-_SYN = {"bleu fonce": 272, "marine": 272, "navy": 272, "brun": 70, "brun roux": 70, "marron roux": 70, "chair": 78,
+_SYN = {"bleu fonce": 272, "marine": 272, "navy": 272, "brun": 70, "brun roux": 70, "marron roux": 70,
         "peau": 78, "peau claire": 78, "gris": 71, "gris moyen": 71, "beige clair": 19, "tan": 19, "dark tan": 28,
         "transparent clair": 47, "argent": 179}
 
@@ -49,15 +52,18 @@ def resolve(color) -> int:
     if re.fullmatch(r"#?[0-9A-Fa-f]{6}", s):
         return nearest_hex(s, COMMON)
     n = norm(s)
+    if not n:
+        raise ValueError(f"couleur inconnue « {color} »")
     for c, fr in FR.items():
         if norm(fr) == n:
             return c
     if n in _SYN:
         return _SYN[n]
+    ng = n.replace("gray", "grey")
     for c, v in LD.items():
-        if norm(v["name"]).replace("gray", "grey") == n.replace("gray", "grey"):
+        if norm(v["name"]).replace("gray", "grey") == ng:
             return c
-    cands = [c for c, v in LD.items() if n in norm(v["name"])] + [c for c, fr in FR.items() if n in norm(fr)]
+    cands = [c for c, v in LD.items() if ng in norm(v["name"]).replace("gray", "grey")] + [c for c, fr in FR.items() if n in norm(fr)]
     if cands:
         return cands[0]
     raise ValueError(f"couleur inconnue « {color} »")

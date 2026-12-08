@@ -5,6 +5,8 @@ Image : on cherche la caméra (azimut, élévation, cadrage) qui fait coïncider
 (détourage rembg), par une recherche en grille puis un affinage ; la caméra est gardée pour les comparaisons suivantes.
 Les scores sont donnés en plus du volume, jamais à la place ; une image « inspiration » (Gemini) n'est jamais une cible de
 mesure publiée.
+
+Bibliothèque, sans commande : importée par atelier.tools (compare_image, side_by_side, compare_volume).
 """
 
 from __future__ import annotations
@@ -22,6 +24,11 @@ FAM = {70: 1, 6: 1, 308: 1, 19: 2, 28: 2, 78: 3, 92: 3, 84: 3, 71: 4, 72: 4, 0: 
 def _bbox(mk):
     ys, xs = np.nonzero(mk)
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+
+
+def _need_subject(pmask, name):
+    if not pmask.any():
+        raise ValueError(f"détourage vide : aucun sujet trouvé dans l'image « {name} » (essayer une autre image)")
 
 
 def _iou(a, b):
@@ -61,6 +68,8 @@ def fit_camera(parts, pmask, init=None, hint=None):
     """Caméra {az, el} et cadrage qui maximisent l'IoU des silhouettes. hint = {az, el} : recherche limitée autour de cet
     angle (± 30° en azimut, ± 15° en élévation) — utile quand la forme est ambiguë (une boîte vue de face ou d'en haut)."""
     sc = view._scene(parts)
+    if sc is None:
+        raise ValueError("modèle vide ou sans géométrie affichable")
     H, W = pmask.shape
     scale = 200 / max(H, W)
     small = cv2.resize(pmask.astype(np.uint8), (max(8, int(W * scale)), max(8, int(H * scale))),
@@ -80,14 +89,16 @@ def fit_camera(parts, pmask, init=None, hint=None):
         if v > best[0]:
             best = (v, {"az": float(az % 360), "el": float(el)}, fr)
         return v
-    if hint is not None:
-        grid = [(hint["az"] + da, hint["el"] + de) for da in (-30, -15, 0, 15, 30) for de in (-12, -6, 0, 6, 12)]
-    elif init is None:
-        grid = [(a, e) for a in range(0, 360, 15) for e in (0, 12, 25, 40)]
-    else:
+    if init is not None:
         grid = [(init["az"] + da, init["el"] + de) for da in (-10, 0, 10) for de in (-8, 0, 8)]
+    elif hint is not None:
+        grid = [(hint["az"] + da, hint["el"] + de) for da in (-30, -15, 0, 15, 30) for de in (-12, -6, 0, 6, 12)]
+    else:
+        grid = [(a, e) for a in range(0, 360, 15) for e in (0, 12, 25, 40)]
     for a, e in grid:
         ev(a, e)
+    if best[1] is None:
+        raise ValueError("impossible de caler la caméra (silhouette de rendu vide)")
     step = 6.0
     while step >= 1.0:                               # affinage par coordonnées
         a0, e0 = best[1]["az"], best[1]["el"]
@@ -105,14 +116,12 @@ def _contour_dist(a, b):
         return None
     pa = np.vstack([c.reshape(-1, 2) for c in ca]).astype(np.float32)
     pb = np.vstack([c.reshape(-1, 2) for c in cb]).astype(np.float32)
-    dta = cv2.distanceTransform((~b).astype(np.uint8) | 0, cv2.DIST_L2, 3)
     edge_b = np.ones(b.shape, np.uint8)
     edge_b[pb[:, 1].astype(int), pb[:, 0].astype(int)] = 0
     edge_a = np.ones(a.shape, np.uint8)
     edge_a[pa[:, 1].astype(int), pa[:, 0].astype(int)] = 0
     da = cv2.distanceTransform(edge_b, cv2.DIST_L2, 3)[pa[:, 1].astype(int), pa[:, 0].astype(int)]
     db = cv2.distanceTransform(edge_a, cv2.DIST_L2, 3)[pb[:, 1].astype(int), pb[:, 0].astype(int)]
-    _ = dta
     return float((da.mean() + db.mean()) / 2)
 
 
@@ -133,6 +142,7 @@ def _grid_of(cam, frame, x0, y0, x1, y1):
 def compare_image(m, name, refit=False, out_dir=None, hint=None):
     img, info = images.get(m, name)
     pmask = images.mask(m, name)
+    _need_subject(pmask, name)
     parts = m.parts
     if not parts:
         raise ValueError("modèle vide")
@@ -144,7 +154,7 @@ def compare_image(m, name, refit=False, out_dir=None, hint=None):
         cam, frame, _ = fit_camera(parts, pmask, init=prev["cam"], hint=prev.get("hint"))
     else:
         cam, frame, _ = fit_camera(parts, pmask)
-    cams[name] = {"cam": cam, "frame": frame, "hint": hint or (prev or {}).get("hint")}
+    cams[name] = {"cam": cam, "frame": frame, "hint": hint if (hint is not None or refit) else (prev or {}).get("hint")}
     m.save_state()
     rimg, _, pid = view.render(parts, camera=cam, frame=frame, ruler=False, return_pid=True)
     rmask = pid >= 0
@@ -236,20 +246,15 @@ def _labd(a, b):
     return float(np.sqrt((0.4 * (a[0] - b[0])) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2))
 
 
-def _dist(h1, h2):
-    a = [int(h1.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
-    b = [int(h2.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
-    r = (a[0] + b[0]) / 2
-    dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
-    return (2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db * db
-
-
 def side_by_side(m, name, views=None):
-    """L'image et le rendu sous la même caméra (calée par compare_image), puis d'autres vues du modèle si demandé."""
+    """L'image et le rendu sous la même caméra (calée par compare_image)."""
+    if not m.parts:
+        raise ValueError("modèle vide")
     img, info = images.get(m, name)
     cams = m.state.get("cameras", {})
     if name not in cams:
         pm = images.mask(m, name)
+        _need_subject(pm, name)
         cam, frame, _ = fit_camera(m.parts, pm)
         cams[name] = {"cam": cam, "frame": frame}
         m.state["cameras"] = cams

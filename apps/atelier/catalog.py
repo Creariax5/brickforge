@@ -42,9 +42,9 @@ FR = {
 STOP = {"de", "du", "la", "le", "les", "a", "avec", "en", "un", "une", "et", "sur", "x"}
 
 
-def _dims(q: str) -> list[str]:
-    """« 2x2 », « 1 x 4 », « 2×2 » → « 2 x 2 » (format des noms LDraw)."""
-    return [f"{a} x {b}" for a, b in re.findall(r"(\d+)\s*[x×]\s*(\d+)", q)]
+def _dims(q: str) -> list[tuple[str, str]]:
+    """« 2x2 », « 1 x 4 », « 4×2 » → paires (a, b) pour tester « a x b » ou « b x a »."""
+    return [(a, b) for a, b in re.findall(r"(\d+)\s*[x×]\s*(\d+)", q)]
 
 
 def _color_map(con) -> dict:
@@ -53,7 +53,7 @@ def _color_map(con) -> dict:
     by_name = {norm(v["name"]).replace("gray", "grey"): c for c, v in LD.items()}
     out = {}
     for rid, name, _rgb, _t in con.execute("select id, name, rgb, trans from colors"):
-        key = norm(name).replace("gray", "grey").replace("trans ", "trans ")
+        key = norm(name).replace("gray", "grey")
         if key in by_name:
             out[rid] = by_name[key]
         elif rid in LD:
@@ -63,14 +63,17 @@ def _color_map(con) -> dict:
 
 def build() -> dict:
     con = sqlite3.connect(ROOT / "data" / "rebrickable" / "rb.sqlite")
-    cmap = _color_map(con)
-    nsets, cols = {}, {}
-    # une ligne d'inventaire par (inventaire, pièce, couleur) ; on compte les inventaires distincts
-    for part, n in con.execute("select part, count(distinct inv) from inv where spare = 0 group by part"):
-        nsets[part] = n
-    for part, color, n in con.execute("select part, color, count(distinct inv) from inv where spare = 0 group by part, color"):
-        if color in cmap:
-            cols.setdefault(part, []).append((cmap[color], n))
+    try:
+        cmap = _color_map(con)
+        nsets, cols = {}, {}
+        # une ligne d'inventaire par (inventaire, pièce, couleur) ; on compte les inventaires distincts
+        for part, n in con.execute("select part, count(distinct inv) from inv where spare = 0 group by part"):
+            nsets[part] = n
+        for part, color, n in con.execute("select part, color, count(distinct inv) from inv where spare = 0 group by part, color"):
+            if color in cmap:
+                cols.setdefault(part, []).append((cmap[color], n))
+    finally:
+        con.close()
     parts = {}
     for f in (LDRAW / "parts").glob("*.dat"):
         head = f.read_text(errors="ignore").splitlines()[:12]
@@ -112,7 +115,8 @@ def search(query: str = "", w: int | None = None, d: int | None = None, rare: bo
     q = re.sub(r"(\d+)\s*[x×]\s*(\d+)", " ", q)
     words = [FR.get(t, t) for t in re.findall(r"[a-z0-9]+", q) if t not in STOP]
     if w and d:
-        dims.append(f"{min(w, d)} x {max(w, d)}")
+        dims.append((str(w), str(d)))
+    single_dim = str(w or d) if bool(w) ^ bool(d) else None
     out = []
     for pid, p in index()["parts"].items():
         name = p["name"].lower()
@@ -120,7 +124,9 @@ def search(query: str = "", w: int | None = None, d: int | None = None, rare: bo
             continue
         if p["printed"] and not rare:
             continue
-        if any(dm not in name for dm in dims):
+        if any(f"{a} x {b}" not in name and f"{b} x {a}" not in name for a, b in dims):
+            continue
+        if single_dim and not re.search(rf"(?:^|\s){re.escape(single_dim)}\s*x\s*\d+|\d+\s*x\s*{re.escape(single_dim)}(?:\s|$)", name):
             continue
         hits = sum(1 for t in words if re.search(r"\b" + re.escape(t), name) or t == pid)
         if words and hits < len(words) - (len(words) >= 3):

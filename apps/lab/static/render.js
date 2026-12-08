@@ -20,15 +20,17 @@ const Photo = (() => {
   })), Promise.resolve()));
 
   const phys = new WeakMap();        // matériau plat → matériau physique
-  let envTex = null;
+  const envTexMap = new WeakMap();   // par WebGLRenderer (ne jamais partager une texture entre contextes)
 
   function env(renderer) {
-    if (!envTex) {
+    let tex = envTexMap.get(renderer);
+    if (!tex) {
       const pm = new THREE.PMREMGenerator(renderer);
-      envTex = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+      tex = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
       pm.dispose();
+      envTexMap.set(renderer, tex);
     }
-    return envTex;
+    return tex;
   }
 
   const lin = (c) => (c ? c.clone().convertSRGBToLinear() : c);
@@ -262,14 +264,21 @@ const Photo = (() => {
       const t = getThree(); if (!t) return;
       const ctx = getCtx && getCtx();
       if (ctx) {
-        if (b.getAttribute("aria-pressed") === "true") { t.box.querySelector(".rt-overlay .btn:last-child")?.click(); return; }
+        if (b.getAttribute("aria-pressed") === "true") {
+          const ov = t.box.querySelector(".rt-overlay");
+          if (ov) { if (ov._close) ov._close(); else ov.querySelector(".btn:last-child")?.click(); }
+          else if (t.photo) { await set(t, false); b.setAttribute("aria-pressed", "false"); onChange && onChange(false); }
+          else b.setAttribute("aria-pressed", "false");
+          return;
+        }
         b.setAttribute("aria-pressed", "true");
         try {
-          const m = await import("/static/realtime.mjs?v=6");
+          const m = await import("/static/realtime.mjs?v=7");
           await m.open(ctx, () => b.setAttribute("aria-pressed", "false"));
         } catch (e) {               // moteur indisponible : ancien mode
           console.warn("rendu WebGPU indisponible", e);
           await set(t, true);
+          b.setAttribute("aria-pressed", String(!!t.photo));
         }
         return;
       }
@@ -299,7 +308,7 @@ const Photo = (() => {
     live.title = "Lancer de rayons progressif dans le navigateur : l'image se précise tant qu'on ne bouge pas";
     live.addEventListener("click", async () => {
       const c = getCtx(); if (!c) return;
-      const m = await import("/static/pathtrace.mjs?v=3");
+      const m = await import("/static/pathtrace.mjs?v=4");
       m.open(c);
     });
     wrap.append(live, b, sel);
@@ -309,7 +318,8 @@ const Photo = (() => {
   async function hdRender(ctx, quality) {
     const t = ctx.three, cam = t.camera, tgt = t.controls.target;
     const box = t.box;
-    box.querySelector(".hd-overlay")?.remove();
+    const prev = box.querySelector(".hd-overlay");
+    if (prev) { if (prev._close) prev._close(); else prev.remove(); }
     const ov = document.createElement("div");
     ov.className = "hd-overlay";
     ov.innerHTML = '<div class="hd-card"><b>Rendu Cycles</b><div class="hd-bar"><i></i></div><small class="hd-msg">Envoi de la scène…</small><button class="btn small hd-cancel">Fermer</button></div>';

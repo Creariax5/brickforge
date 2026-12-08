@@ -27,6 +27,7 @@ import torch
 from atelier import geom
 from atelier.engine import Scene, clash, named_snaps
 from brickforge.buildcheck import _bbox_world
+from brickforge.racine import RACINE
 from copilote.modele import Copilote
 
 DIRS = {"haut", "bas", "avant", "arrière", "gauche", "droite"}
@@ -122,6 +123,9 @@ class Moteur:
     # contexte : même construction que jeu.questions, sur l'état courant
     def contexte(self, parts: list[dict]) -> tuple[np.ndarray, list[int]]:
         from copilote.jeu import RECENTES, PORTEE, ORIENTS
+        if self.CT != 6:   # le builder écrit 6 jetons par pièce (jeu de run2) ; jeu2 en a 7 (porteuse)
+            raise ValueError(f"vocabulaire à CTX_T = {self.CT} : le builder ne sait remplir que 6 champs par pièce "
+                             "(jeu data/copilote/jeu de run2) ; donner --vocab d'un jeu à 6 champs")
         n = len(parts)
         xyz = np.array([[geom.Rt(p["m"])[1][0] / 20, -geom.Rt(p["m"])[1][1] / 8, geom.Rt(p["m"])[1][2] / 20] for p in parts])
         pos = xyz * np.array([1.0, 0.4, 1.0])
@@ -163,7 +167,7 @@ class Moteur:
             # diversité : au plus un quart du faisceau pour une même pièce (sinon 48 variantes de la même tuile)
             cap, vus, garde = max(2, faisceau // 4) if k > 0 else 1, Counter(), []
             for c in cand:
-                cle = c[0][0] if k > 0 else c[0][0]
+                cle = c[0][0]
                 if k == 0 or vus[cle] < (cap if k < self.RT - 1 else max(4, sortie // 6)):
                     garde.append(c)
                     vus[cle] += 1
@@ -223,6 +227,8 @@ def pose_reelle(acc: dict, parts: list[dict]) -> dict | None:
 
 def controler(scene: Scene, pose: dict) -> dict:
     box = _bbox_world(pose)
+    if box is None:
+        return {"ok": False, "liens": 0, "collisions": 0}
     near = scene.near(box)
     links = scene.links_with(pose, near)
     linked = {l[0] for l in links}
@@ -231,10 +237,10 @@ def controler(scene: Scene, pose: dict) -> dict:
 
 
 class Etat:
-    def __init__(self, socle: list[dict], suivre_volume: bool):
+    def __init__(self, socle: list[dict], suivre_volume: bool, real_vox=None):
         self.parts = list(socle)
         self.socle = len(socle)
-        self.vox = None
+        self.vox = real_vox(self.parts) if (suivre_volume and real_vox is not None and self.parts) else None
         self.suivre = suivre_volume
 
     def ajouter(self, pose, real_vox=None):
@@ -247,7 +253,7 @@ class Etat:
 
 def construire(moteur: Moteur, cible: Cible, socle: list[dict], n_pieces: int, journal=print) -> Etat:
     rv = getattr(cible, "real_vox", None) or next((getattr(c, "real_vox", None) for c in getattr(cible, "cibles", ())), None)
-    etat = Etat(socle, rv is not None)
+    etat = Etat(socle, rv is not None, rv)
     stats = Counter()
     for _ in range(n_pieces):
         if cible.finie(etat):
@@ -290,7 +296,9 @@ def socle_plaque(cote=6) -> list[dict]:
 
 def _officielle(num: str) -> list[dict]:
     from brickforge import omr
-    mpd = next(Path("data/omr").rglob(f"{num}*.mpd"))
+    mpd = next((RACINE / "data" / "omr").rglob(f"{num}*.mpd"), None)
+    if mpd is None:
+        raise SystemExit(f"set {num} introuvable dans data/omr (hors dépôt : python -m copilote.donnees telecharger)")
     main, files = omr.parse_mpd(mpd)
     return [p for p in omr.flatten(main, files) if geom.ldraw_exists(p["part"])]
 

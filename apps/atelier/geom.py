@@ -10,6 +10,8 @@ Directions nommées, vues par quelqu'un qui regarde la FACE du modèle (l'avant 
 
 Orientation d'une pièce : où pointe son propre « haut » (côté tenons, −Y local) et son propre « avant » (−Z local ;
 pour une pente : le côté bas de la pente). Par défaut haut = haut, avant = avant.
+
+Bibliothèque, sans commande : importée par tous les modules de l'Atelier.
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
-from pathlib import Path
 from brickforge.racine import RACINE
 
 import numpy as np
@@ -44,7 +45,10 @@ def norm(s: str) -> str:
 def dir_vec(name) -> np.ndarray:
     if isinstance(name, (list, tuple, np.ndarray)):
         v = np.asarray(name, float)
-        return v / np.linalg.norm(v)
+        n = float(np.linalg.norm(v))
+        if n < 1e-12:
+            raise ValueError("vecteur de direction nul")
+        return v / n
     n = norm(name).replace(" ", "")
     n = _ALIAS.get(n, n)
     if n not in DIRS:
@@ -81,7 +85,7 @@ def clean(R) -> np.ndarray:
 
 
 def rot_axis(axis, deg) -> np.ndarray:
-    a = dir_vec(axis) if isinstance(axis, str) else np.asarray(axis, float) / np.linalg.norm(axis)
+    a = dir_vec(axis)
     t = np.radians(deg)
     K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
     return clean(np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K)
@@ -183,15 +187,21 @@ def pose_at(part, x, z, k, R):
     return np.array([x * STUD - lo[0], -k * PLATE - hi[1], z * STUD - lo[2]])
 
 
-def part_title(part: str) -> str:
-    p = _find(part + ".dat")
+def part_title(part: str, _seen: frozenset[str] = frozenset()) -> str:
+    stem = part[:-4] if part.lower().endswith(".dat") else part
+    if stem in _seen:
+        return stem
+    p = _find(stem + ".dat")
     if p is None:
         return "?"
-    title = " ".join(p.read_text(errors="ignore").splitlines()[0][2:].split())
+    lines = p.read_text(errors="ignore").splitlines()
+    if not lines:
+        return "?"
+    title = " ".join(lines[0][2:].split())
     if title.startswith("~Moved to "):                       # ancienne référence : nom de la nouvelle
         new = title[len("~Moved to "):].strip()
-        if new != part:
-            return f"{part_title(new)} (ancienne réf. de {new})"
+        if new != stem:
+            return f"{part_title(new, _seen | {stem})} (ancienne réf. de {new})"
     return title
 
 

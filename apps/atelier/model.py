@@ -8,6 +8,8 @@
 Écritures concurrentes (cahier des charges §11.6) : si le bac à sable a été modifié dans l'app depuis la dernière
 écriture de l'Atelier, la modification de l'app devient une nouvelle version et l'action en cours est refusée, avec ce
 qui a changé ; Claude relit et refait son action sur la bonne base.
+
+Bibliothèque, sans commande : importée par atelier.tools (et atelier.selftest).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -31,11 +34,12 @@ class Conflict(Exception):
 
 
 def _write(path: Path, data) -> None:
-    """Écriture atomique (fichier temporaire puis renommage) : rien n'est perdu si le serveur s'arrête."""
+    """Écriture atomique (fichier temporaire unique puis renommage) : rien n'est perdu si le serveur s'arrête."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False))
-    os.replace(tmp, path)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False, encoding="utf-8") as tmp:
+        tmp.write(json.dumps(data, ensure_ascii=False))
+        tmp_name = tmp.name
+    os.replace(tmp_name, path)
 
 
 def check_name(name: str) -> str:
@@ -131,7 +135,7 @@ class Model:
     def load_version(self, v: int) -> dict:
         f = self.dir / "versions" / f"v{v:04d}.json"
         if not f.exists():
-            raise ValueError(f"version v{v} introuvable (versions : v0 à v{self.version})")
+            raise ValueError(f"version v{v} introuvable (versions : v1 à v{self.version})")
         return json.loads(f.read_text())
 
     # ---------------------------------------------------------------- écriture
@@ -200,6 +204,9 @@ class Model:
                 if pid in old and k in old[pid]:
                     q[k] = old[pid][k]
             parts.append(q)
+        max_n = max([int(p["id"][1:]) for p in parts if re.fullmatch(r"p\d+", p["id"])] or [0])
+        if max_n >= self.state.get("next_id", 1):
+            self.state["next_id"] = max_n + 1
         d = diff(self.parts, parts)
         if not d:
             self.state["sandbox_seen"] = doc.get("updated")

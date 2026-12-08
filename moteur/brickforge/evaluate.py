@@ -5,6 +5,8 @@ Vérité terrain : imgs/<sujet>/gt_<vue>.json
 Prédiction : liste de pièces (identify.Piece en dict), avec "polygon" et "slope_dir".
 
 Appariement : IoU des contours (rasterisés), glouton par IoU décroissante, seuil 0,5.
+
+Bibliothèque, sans commande : importée par apps/lab/server.py.
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ def dir_label(vec) -> str | None:
     if not vec:
         return None
     dx, dy = vec
+    if dx == 0 and dy == 0:
+        return None
     return max(DIRS, key=lambda k: DIRS[k][0] * dx + DIRS[k][1] * dy)
 
 
@@ -42,8 +46,8 @@ def _raster(poly, shape) -> np.ndarray:
 def match(gt: list[dict], pred: list[dict], image_size: tuple[int, int]) -> list[tuple[int, int, float]]:
     w, h = image_size
     shape = (int(h * RASTER) + 1, int(w * RASTER) + 1)
-    G = [_raster(g["polygon"], shape) for g in gt]
-    P = [_raster(p["polygon"], shape) for p in pred]
+    G = [_raster(g.get("polygon"), shape) for g in gt]
+    P = [_raster(p.get("polygon"), shape) for p in pred]
     pairs = []
     for i, g in enumerate(G):
         ga = g.sum()
@@ -98,7 +102,7 @@ def evaluate(gt_doc: dict, pred: list[dict], image_size: tuple[int, int]) -> dic
 
     prec = n_m / n_pred if n_pred else None
     rec = n_m / n_gt if n_gt else None
-    f1 = 2 * prec * rec / (prec + rec) if prec and rec else None
+    f1 = (2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0.0) if (prec is not None and rec is not None) else None
     # « Pièce parfaite » : appariée avec la bonne référence et la bonne couleur
     perfect = sum(1 for i, j, _ in pairs if gt[i].get("part") == pred[j].get("part")
                   and gt[i].get("color") == pred[j].get("color"))
@@ -106,7 +110,7 @@ def evaluate(gt_doc: dict, pred: list[dict], image_size: tuple[int, int]) -> dic
         "n_gt": n_gt, "n_pred": n_pred, "n_matched": n_m,
         "precision": round(prec, 3) if prec is not None else None,
         "recall": round(rec, 3) if rec is not None else None,
-        "f1": round(f1, 3) if f1 else None,
+        "f1": round(f1, 3) if f1 is not None else None,
         "kind_acc": rate(checks["kind"]), "part_acc": rate(checks["part"]),
         "color_acc": rate(checks["color"]), "size_acc": rate(checks["size"]), "dir_acc": rate(checks["dir"]),
         "perfect": perfect, "perfect_rate": round(perfect / n_gt, 3) if n_gt else None,

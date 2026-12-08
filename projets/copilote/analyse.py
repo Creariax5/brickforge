@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import json
 import time
 from pathlib import Path
 
@@ -59,7 +58,7 @@ if __name__ == "__main__":
     a.add_argument("--jeu", default="data/copilote/jeu2")
     a.add_argument("--sortie", default="data/copilote/variantes")
     a.add_argument("--n", type=int, default=3000)
-    a.add_argument("--module", default="variantes_nuit")
+    a.add_argument("--module", default="variantes")
     x = a.parse_args()
     V = importlib.import_module(f"copilote.{x.module}")
     dev = V.appareil()

@@ -6,7 +6,7 @@ status: en cours
 summary: Plutôt que de construire n'importe quel objet, on vise d'abord un format fixe, les BrickHeadz. On analyse les 76 sets officiels en 3D (101 figurines) pour en tirer le gabarit, le squelette commun, les zones qui changent d'un personnage à l'autre et les pièces de chaque zone.
 tags: brickheadz, données, gabarit
 cover: /research/assets/09-brickheadz-galerie.png
-metrics: 101 figurines (76 sets) ; 41 % de pièces cachées (structure) ; face = 14 × 11 pixels ; reconstruction v1 : face juste à 74 %, 99 % de pièces réelles
+metrics: Figurines=101 (76 sets) ; Pièces cachées (structure)=41 % ; Face=14 × 11 pixels ; Reconstruction v1=face juste à 74 %, 99 % de pièces réelles
 ---
 
 ## Pourquoi les BrickHeadz

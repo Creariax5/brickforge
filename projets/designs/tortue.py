@@ -8,7 +8,7 @@ Usage : python -m designs.tortue   -> imgs/lego_tortue/assemblage.json (+ .ldr d
 
 from __future__ import annotations
 
-from designs.kit import Build, Rx, Ry, Rz
+from designs.kit import Build, Ry, Rz
 
 # Couleurs LDraw
 DORANGE, RBROWN, TAN, SAND, DTAN, OLIVE, YELLOW, BLACK, DBGRAY, NOUGAT, LBGRAY = 484, 70, 19, 378, 28, 330, 14, 0, 72, 84, 71

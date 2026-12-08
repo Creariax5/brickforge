@@ -1,4 +1,7 @@
-"""Chargement d'un jeu de vues (concept, dessus, profil, face, dos, dessous) et détourage."""
+"""Chargement d'un jeu de vues (concept, dessus, profil, face, dos, dessous) et détourage.
+
+Bibliothèque, sans commande : importée par pipeline, assemble, voxels et compare.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +28,8 @@ class View:
 
     def __post_init__(self) -> None:
         ys, xs = np.nonzero(self.mask)
+        if not len(xs):
+            raise ValueError(f"masque vide pour la vue « {self.name} » ({self.path})")
         self.bbox = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         self.img_col = flatten_lighting(self.img, self.mask)
 
@@ -38,15 +43,15 @@ def flatten_lighting(img: np.ndarray, mask: np.ndarray, target: float = 235.0) -
     if len(xs) < 1000:
         return img.copy()
     idx = np.random.default_rng(0).choice(len(xs), size=min(20000, len(xs)), replace=False)
-    xs, ys = xs[idx] / w, ys[idx] / h
+    px, py = xs[idx], ys[idx]
+    xs_n, ys_n = px / w, py / h
 
     def basis(x, y):
         return np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=-1)
 
-    A = basis(xs, ys)
+    A = basis(xs_n, ys_n)
     gx, gy = np.meshgrid(np.arange(w) / w, np.arange(h) / h)
     B = basis(gx, gy)
-    px, py = (xs * w).astype(int), (ys * h).astype(int)
     out = np.empty(img.shape, np.float32)
     for c in range(3):
         coef, *_ = np.linalg.lstsq(A, img[py, px, c].astype(np.float32), rcond=None)

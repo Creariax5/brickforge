@@ -8,6 +8,8 @@ Ordre de placement :
 
 Repère : i = largeur, j = longueur (0 = tête), k = couche de plaque (0 = sol).
 Une « direction » de pente est le sens dans lequel elle DESCEND : (di, dj) parmi (±1, 0), (0, ±1).
+
+Bibliothèque, sans commande : importée par pipeline, assemble, ldraw et viewer.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ class Placed:
 def _tops(filled: np.ndarray) -> np.ndarray:
     """Hauteur du dessus de chaque colonne (indice de la couche la plus haute + 1, 0 si vide)."""
     H = filled.shape[2]
+    if H == 0:
+        return np.zeros(filled.shape[:2], dtype=int)
     any_ = filled.any(axis=2)
     top = H - np.argmax(filled[:, :, ::-1], axis=2)
     return np.where(any_, top, 0)
@@ -74,7 +78,7 @@ def place_slopes(color: np.ndarray, used: np.ndarray) -> list[Placed]:
         if h < SLOPE_PLATES:
             return False
         ks = slice(h - SLOPE_PLATES, h)
-        return filled[i, j, ks].all() and not used[i, j, ks].any()
+        return bool(filled[i, j, ks].all() and not used[i, j, ks].any() and color[i, j, h - 1] == color[i, j, h - 2])
 
     singles: list[tuple[str, int, int, tuple[int, int]]] = []  # (kind, i, j, dir) pour l'appariement
 

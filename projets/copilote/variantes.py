@@ -1,6 +1,8 @@
 """Copilote spatial : comparer des architectures, mêmes données, même temps d'entraînement, même mesure.
 
 Données : data/copilote/jeu2 (96 voisines, 7 champs par pièce dont sa porteuse dans le contexte, tables de points).
+ATTENTION : jeu2/boites.npz (variantes v8_voxels, v13, v14) et jeu2/test_meta.json (rapport.py) ont été produits hors
+dépôt ; aucun script de projets/ ne les régénère. Sans eux, v8/v13/v14 échouent (T.boite absent).
 Chaque variante ne change qu'une chose par rapport à la référence (v0) :
   v1_gros        largeur 512, 12 couches
   v2_96          96 voisines au lieu de 48
@@ -202,10 +204,10 @@ class Modele(nn.Module):
         mn, mx = w.min(2).values + org[:, :, None, :][:, :, 0], w.max(2).values + org[:, :, None, :][:, :, 0]
         ok = (T.bok[P] & (P != 0))[..., None]
         cen = self.centres                                                    # (G³, 3)
-        dedans = ((cen[None, None] > mn[:, :, None]) & (cen[None, None] < mx[:, :, None])).all(-1) & ok
+        dedans = ((cen[None, None] + 0.5 > mn[:, :, None] + 1e-3) & (cen[None, None] - 0.5 < mx[:, :, None] - 1e-3)).all(-1) & ok
         plein = dedans.any(1).float()
         haut = mx.clone(); haut[..., 1] = mx[..., 1] + 1; bas = mn.clone(); bas[..., 1] = mx[..., 1]
-        dessus = ((cen[None, None] > bas[:, :, None]) & (cen[None, None] < haut[:, :, None])).all(-1) & ok
+        dessus = ((cen[None, None] + 0.5 > bas[:, :, None] + 1e-3) & (cen[None, None] - 0.5 < haut[:, :, None] - 1e-3)).all(-1) & ok
         dessus = dessus.any(1).float() * (1 - plein)
         G = GRILLE
         return torch.stack([plein, dessus], 1).view(n, 2, G, G, G)
@@ -261,7 +263,7 @@ class Modele(nn.Module):
             ids, geo, complet = T.ptok[porteuse], T.pgeo[porteuse], T.pcomplet[porteuse]
             q = self.pt_q(hr[:, k]) + self.pt_ctx(ph)
             sc = torch.einsum("nd,nsd->ns", q, self.pt_geo(geo)).float() / math.sqrt(hr.shape[-1])
-            valide = ids > 0
+            valide = (ids > 0) & (ids != T.inconnu)
             lk = torch.full_like(logits[:, k], NEG)
             lk = lk.scatter(1, ids, torch.where(valide, sc, lk.gather(1, ids)))
             lk[:, 0] = NEG
@@ -274,12 +276,13 @@ class Modele(nn.Module):
                 ids, geo, complet = T.ptok[piece], T.pgeo[piece], T.pcomplet[piece]
                 e = self.gmlp(geo)
                 sc = torch.einsum("nd,nsd->ns", self.gq(hr[:, k]), e).float() / math.sqrt(hr.shape[-1])
-                sc = sc * (ids > 0)
+                valide = (ids > 0) & (ids != T.inconnu)
+                sc = sc * valide
                 lk = logits[:, k].scatter_add(1, ids, sc)
                 pen = torch.zeros_like(lk)
                 pen[:, T.colN] = NEG
                 pen = pen * complet[:, None].float()
-                pen = pen.scatter(1, ids, 0.0)
+                pen = pen.scatter(1, torch.where(valide, ids, torch.zeros_like(ids)), 0.0)
                 logits[:, k] = lk + pen
         return logits
 
@@ -298,12 +301,14 @@ class Donnees:
             c = x[:, 1:1 + Km * CT].reshape(len(x), Km, CT)[:, :K]
             r = x[:, -T.RT:]
             slot = r[:, 2].astype(np.int64) - T.S0
-            dans = slot < K
+            dans = (slot >= 0) & (slot < K)
             if idx is None:
                 c, r = c[dans], r[dans]
+            if len(T.mots) > 32767:
+                raise ValueError(f"vocabulaire trop grand ({len(T.mots)}) pour le stockage int16")
             c = np.array(c, dtype=np.int16, copy=True)
             par = c[:, :, 6].astype(np.int64) - T.S0
-            c[:, :, 6] = np.where((c[:, :, 6] != 0) & (par < K), c[:, :, 6], 0)
+            c[:, :, 6] = np.where((c[:, :, 6] != 0) & (par >= 0) & (par < K), c[:, :, 6], 0)
             ctxs.append(c)
             reps.append(np.array(r[:, ordre], dtype=np.int16, copy=True))
             dans_list.append(dans)
@@ -334,10 +339,12 @@ class Donnees:
             c, r = self.ctx[i].long(), self.rep[i].long()
         if augmente:
             T = self.T
-            for _ in range(3):
-                s = torch.from_numpy(rng.random(n) < 0.5).to(self.dev)[:, None]
-                X, Z, O = c[:, :, 2], c[:, :, 4], c[:, :, 5]
-                c[:, :, 2], c[:, :, 4], c[:, :, 5] = torch.where(s, T.TZ[Z], X), torch.where(s, T.TX[X], Z), torch.where(s, T.TO[O], O)
+            q = rng.integers(0, 4, n)
+            for bit, reps in ((1, 1), (2, 2)):
+                s = torch.from_numpy((q & bit) != 0).to(self.dev)[:, None]
+                for _ in range(reps):
+                    X, Z, O = c[:, :, 2], c[:, :, 4], c[:, :, 5]
+                    c[:, :, 2], c[:, :, 4], c[:, :, 5] = torch.where(s, T.TZ[Z], X), torch.where(s, T.TX[X], Z), torch.where(s, T.TO[O], O)
         return c, r
 
 
@@ -353,10 +360,10 @@ def perte(model, c, r, entrainement=False, ignorer_couleur=False):
         k = torch.arange(c.shape[1], device=c.device)[None]
         tire = (torch.rand(c.shape[:2], device=c.device) < (0.2 if cfg["bruit"] else 0.15)) & (k != slot) & (c[:, :, 0] != 0)
         c = c.clone()
+        vrai = c[:, :, 0].clone()
         if cfg["bruit"]:
             c[tire] = 0                                       # la voisine disparaît
         else:
-            vrai = c[:, :, 0].clone()
             c[:, :, 0] = torch.where(tire, torch.full_like(vrai, T.inconnu), vrai)   # la pièce est cachée
     with torch.autocast(c.device.type, dtype=torch.bfloat16, enabled=AUTOCAST):
         lg = model(c, r, retour_ctx=aux)
@@ -436,7 +443,7 @@ def evaluer_test(model, jeu, T, cfg, dev, n=1000):
     res = {}
     for nom, imp in (("accroche", {0, 1}), ("tout", set())):
         rangs = []
-        for k in range(0, n, 50):
+        for k in range(0, len(idx), 50):
             c, r = te.ctx[k:k + 50].long(), te.rep[k:k + 50].long()
             rangs += faisceau(model, c, r, imp).tolist()
         rg = np.array(rangs)
@@ -447,8 +454,12 @@ def evaluer_test(model, jeu, T, cfg, dev, n=1000):
 
 def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, lr: float, mesure_tous: int,
               nom: str | None = None, train_fichiers: list[Path] | None = None, init: Path | None = None,
-              graine: int | None = None, ignorer_couleur: bool = False, pas_test: bool = False):
-    dev = appareil()
+              graine: int | None = None, ignorer_couleur: bool = False, pas_test: bool = False,
+              cpu_essai: bool = False):
+    global AUTOCAST
+    dev = torch.device("cpu") if cpu_essai else appareil()
+    if cpu_essai:
+        AUTOCAST = False
     cfg = dict(BASE, **VARIANTES[variante])
     if graine is not None:
         cfg["graine"] = graine
@@ -469,34 +480,34 @@ def entrainer(variante: str, jeu: Path, sortie: Path, minutes: float, lot: int, 
     torch.manual_seed(cfg["graine"])
     out = sortie / nom_run
     out.mkdir(parents=True, exist_ok=True)
-    journal = (out / "journal.jsonl").open("w")
     print(f"{nom_run} ({variante}) : {dev} ; {n_par / 1e6:.1f} M ; {len(tr)} questions ; cfg {cfg}", flush=True)
-    pas, s, t0, meilleur = 10 ** 9, 0, time.time(), float("inf")
-    while s < pas:
-        s += 1
-        f = min(1.0, s / 500) * (0.5 * (1 + math.cos(math.pi * min(1.0, s / pas))) if pas < 10 ** 9 else 1.0)
-        for g in opt.param_groups:
-            g["lr"] = lr * max(f, 0.02)
-        l, _ = perte(model, *tr.lot(lot, rng), entrainement=True, ignorer_couleur=ignorer_couleur)
-        opt.zero_grad(set_to_none=True)
-        l.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
-        if s == 200:                                          # budget de temps → nombre de pas
-            l.item()
-            pas = int(200 / (time.time() - t0) * minutes * 60 * 0.93)
-            print(f"{nom_run} : {pas} pas prévus", flush=True)
-        if s % 100 == 0:
-            print(f"pas {s}/{pas} perte {l.item():.3f} ; {(time.time() - t0) / 60:.1f} min", flush=True)
-        if s % mesure_tous == 0 or s == pas:
-            m = mesurer(model, va, ignorer_couleur=ignorer_couleur)
-            m.update({"pas": s, "minutes": round((time.time() - t0) / 60, 1)})
-            journal.write(json.dumps(m) + "\n")
-            journal.flush()
-            print(json.dumps(m), flush=True)
-            if m["perte"] < meilleur:
-                meilleur = m["perte"]
-                torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, out / "modele.pt")
+    pas, s, t0, meilleur = (5 if cpu_essai else 10 ** 9), 0, time.time(), float("inf")
+    with (out / "journal.jsonl").open("w") as journal:
+        while s < pas:
+            s += 1
+            f = min(1.0, s / 500) * (0.5 * (1 + math.cos(math.pi * min(1.0, s / pas))) if pas < 10 ** 9 else 1.0)
+            for g in opt.param_groups:
+                g["lr"] = lr * max(f, 0.02)
+            l, _ = perte(model, *tr.lot(lot, rng), entrainement=True, ignorer_couleur=ignorer_couleur)
+            opt.zero_grad(set_to_none=True)
+            l.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            if not cpu_essai and s == 200:                    # budget de temps → nombre de pas
+                l.item()
+                pas = max(s, int(200 / max(1e-6, time.time() - t0) * minutes * 60 * 0.93))
+                print(f"{nom_run} : {pas} pas prévus", flush=True)
+            if s % 100 == 0:
+                print(f"pas {s}/{pas} perte {l.item():.3f} ; {(time.time() - t0) / 60:.1f} min", flush=True)
+            if s % mesure_tous == 0 or s == pas:
+                m = mesurer(model, va, ignorer_couleur=ignorer_couleur)
+                m.update({"pas": s, "minutes": round((time.time() - t0) / 60, 1)})
+                journal.write(json.dumps(m) + "\n")
+                journal.flush()
+                print(json.dumps(m), flush=True)
+                if m["perte"] < meilleur:
+                    meilleur = m["perte"]
+                    torch.save({"cfg": cfg, "etat": model.state_dict(), "mesure": m}, out / "modele.pt")
     ck = torch.load(out / "modele.pt", map_location=dev)
     model.load_state_dict(ck["etat"])
     test_res = {} if pas_test else evaluer_test(model, jeu, T, cfg, dev)
@@ -527,4 +538,5 @@ if __name__ == "__main__":
     tf = [Path(p) for p in x.train.split(",")] if x.train else None
     entrainer(x.variante, Path(x.jeu), Path(x.sortie), x.minutes, x.lot, x.lr, x.mesure_tous,
               nom=x.nom, train_fichiers=tf, init=Path(x.init) if x.init else None,
-              graine=x.graine, ignorer_couleur=x.ignorer_couleur, pas_test=x.pas_test)
+              graine=x.graine, ignorer_couleur=x.ignorer_couleur, pas_test=x.pas_test,
+              cpu_essai=x.cpu_essai)

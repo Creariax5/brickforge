@@ -5,7 +5,7 @@
 
 const BHG = (() => {
   const geo = {};
-  let colors = null, three = null, list = null, cur = null;
+  let colors = null, three = null, list = null, cur = null, reqSeq = 0;
   const KINDS = [["officiel", "Officiel"], ["3d", "Couches · cible 3D"], ["fiche", "Couches · cible fiche"]];
 
   function f32(b64) {
@@ -92,14 +92,15 @@ const BHG = (() => {
   }
 
   async function show(key) {
-    if (!three) return;
+    if (!three || !key) return;
+    const mySeq = ++reqSeq;
     const [num, fig] = key.split("#");
     const lbl = three.stage.querySelector(".bhg-status");
     lbl.textContent = "Chargement…";
     const d = await api(`/api/bh/model/${num}/${fig}`);
-    if (!three) return;
+    if (!three || mySeq !== reqSeq) return;
     await loadGeo(KINDS.flatMap(([k]) => d[k].map((p) => p.part)));
-    if (!three) return;
+    if (!three || mySeq !== reqSeq) return;
     three.roots.forEach((r, i) => { three.scenes[i].remove(r); r.traverse((o) => o.geometry && o.geometry.dispose()); });
     three.roots = KINDS.map(([k], i) => { const g = meshOf(d[k]); three.scenes[i].add(g); return g; });
     // cadrage commun (sur l'officiel), vue de trois quarts face
@@ -143,7 +144,7 @@ const BHG = (() => {
       img.title = "Voir en 3D";
       img.addEventListener("click", () => { show(`${m[1]}#${m[2]}`); host.scrollIntoView({ behavior: "smooth", block: "start" }); });
     });
-    show(list.find((x) => x.key === "40377-1#0") ? "40377-1#0" : list[0].key);
+    if (list.length) show(list.find((x) => x.key === "40377-1#0") ? "40377-1#0" : list[0].key);
   }
 
   return { mount };
