@@ -426,7 +426,25 @@ def _new_piece(m: Model, part, color, R, t, group=None, note=None) -> dict:
     return p
 
 
-def _finish_add(m: Model, p: dict, action: str, params: dict, dry_run: bool, extra=None) -> dict:
+def _strict_guard(m: Model, parts: list[dict], touched: list[str]) -> None:
+    """Refuse immédiatement (sans enregistrer) si la modification crée une pièce volante ou une collision."""
+    r = engine.Scene(parts).check(touched=touched)
+    prev_f = set(m.state["problems"]["floating"])
+    prev_c = {tuple(c[:2]) for c in m.state["problems"]["collisions"]}
+    new_f = [i for i in r["floating"] if i not in prev_f]
+    new_c = [c for c in r["collisions"] if tuple(c[:2]) not in prev_c]
+    if new_f or new_c:
+        reasons = []
+        if new_f:
+            reasons.append(f"ne clique pas (pièce(s) volante(s) : {', '.join(new_f)})")
+        if new_c:
+            desc = ", ".join(f"{a}×{b} ({v} vox)" for a, b, v in new_c[:5])
+            reasons.append(f"collision(s) : {desc}")
+        raise ValueError("pose refusée (mode strict) — " + " ; ".join(reasons))
+
+
+def _finish_add(m: Model, p: dict, action: str, params: dict, dry_run: bool, extra=None,
+                strict: bool = False) -> dict:
     sc = m.scene()
     links, ground = _links_desc(sc, p)
     info = {"pièce": _piece_line(p), "accroches": links, "au_sol": ground}
@@ -442,16 +460,23 @@ def _finish_add(m: Model, p: dict, action: str, params: dict, dry_run: bool, ext
         info["résumé"] = "essai seulement (rien n'est enregistré)"
         m.state["next_id"] -= 1
         return info
+    if strict:
+        try:
+            _strict_guard(m, m.parts + [p], [p["id"]])
+        except ValueError:
+            m.state["next_id"] -= 1
+            raise
     res = m.commit(action, params, m.parts + [p], touched=[p["id"]])
     return _scene_result(m, res, info)
 
 
 def place(part: str, color, x: float, z: float, k: float, haut: str = "haut", avant: str = "avant",
           group: str | None = None, note: str | None = None, dry_run: bool = False, model: str | None = None,
-          snap: bool = True) -> dict:
+          snap: bool = True, strict: bool = False) -> dict:
     """Pose une pièce sur la grille : coin (x min, z min) de son corps en (x, z), dessous à la hauteur k.
     snap=true : si la pose ne tient à rien (ou traverse une pièce), elle est calée sur la liaison valide la plus proche
-    (translation d'au plus ½ tenon environ, orientation inchangée) ; le décalage appliqué est indiqué."""
+    (translation d'au plus ½ tenon environ, orientation inchangée) ; le décalage appliqué est indiqué.
+    strict=true : refuse immédiatement (sans modifier le modèle) si la pièce vole ou traverse une autre pièce."""
     m = _current(model)
     m.guard()
     R = geom.orient(haut, avant)
@@ -467,7 +492,7 @@ def place(part: str, color, x: float, z: float, k: float, haut: str = "haut", av
     p = _new_piece(m, part, color, R, t, group, note)
     params = {"part": str(part), "color": p["color"], "x": x, "z": z, "k": k, "haut": haut, "avant": avant,
               "group": group, "note": note, "snap": snap}
-    return _finish_add(m, p, "place", params, dry_run, extra)
+    return _finish_add(m, p, "place", params, dry_run, extra, strict=strict)
 
 
 def _option_desc(c, part):
@@ -589,7 +614,8 @@ def free_snaps(select=None, kind: str | None = None, direction: str | None = Non
 
 # ==================================================================== modifier
 
-def _apply(m: Model, ids: list[str], fn, action: str, params: dict, dry_run=False, removed=()):
+def _apply(m: Model, ids: list[str], fn, action: str, params: dict, dry_run=False, removed=(),
+           strict: bool = False):
     new = []
     for p in m.parts:
         if p["id"] in ids:
@@ -598,14 +624,18 @@ def _apply(m: Model, ids: list[str], fn, action: str, params: dict, dry_run=Fals
                 new.append(q)
         else:
             new.append(p)
+    touched = [i for i in ids if i not in removed]
     if dry_run:
-        r = engine.Scene(new).check(touched=[i for i in ids if i not in removed])
+        r = engine.Scene(new).check(touched=touched)
         return {"essai": {"volent": r["floating"], "collisions": r["collisions"]}, "résumé": "essai seulement"}
-    res = m.commit(action, params, new, touched=[i for i in ids if i not in removed], removed=removed)
+    if strict:
+        _strict_guard(m, new, touched)
+    res = m.commit(action, params, new, touched=touched, removed=removed)
     return _scene_result(m, res, {"pièces_touchées": len(ids)})
 
 
-def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = False, model: str | None = None) -> dict:
+def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = False, model: str | None = None,
+         strict: bool = False) -> dict:
     m = _current(model)
     m.guard()
     ids = select_ids(m.parts, select)
@@ -614,17 +644,18 @@ def move(select, dx: float = 0, dz: float = 0, dk: float = 0, dry_run: bool = Fa
     def fn(p):
         p["m"] = geom.m_of(geom.Rt(p["m"])[0], np.array(p["m"][:3]) + d)
         return p
-    return _apply(m, ids, fn, "move", {"select": select, "dx": dx, "dz": dz, "dk": dk}, dry_run)
+    return _apply(m, ids, fn, "move", {"select": select, "dx": dx, "dz": dz, "dk": dk}, dry_run, strict=strict)
 
 
 def copy(select, dx: float = 0, dz: float = 0, dk: float = 0, count: int = 1, group: str | None = None,
-         dry_run: bool = False, model: str | None = None) -> dict:
+         dry_run: bool = False, model: str | None = None, strict: bool = False) -> dict:
     """Copie des pièces `count` fois, chaque copie décalée de (dx, dz) tenons et dk plates de la précédente (une rangée de
     briques, des jambes, des rangs de tuiles). Un seul contrôle à la fin."""
     m = _current(model)
     m.guard()
     ids = select_ids(m.parts, select)
     src = [p for p in m.parts if p["id"] in ids]
+    saved_next = m.state["next_id"]
     new = []
     for n in range(1, int(count) + 1):
         d = np.array([dx * 20 * n, -dk * 8 * n, dz * 20 * n])
@@ -638,14 +669,21 @@ def copy(select, dx: float = 0, dz: float = 0, dk: float = 0, count: int = 1, gr
     if dry_run:
         r = engine.Scene(m.parts + new).check(touched=[q["id"] for q in new])
         info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
+        m.state["next_id"] = saved_next
         return info
+    if strict:
+        try:
+            _strict_guard(m, m.parts + new, [q["id"] for q in new])
+        except ValueError:
+            m.state["next_id"] = saved_next
+            raise
     res = m.commit("copy", {"select": select, "dx": dx, "dz": dz, "dk": dk, "count": count}, m.parts + new,
                    touched=[q["id"] for q in new])
     return _scene_result(m, res, info)
 
 
 def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = None, dry_run: bool = False,
-           model: str | None = None, about: str | None = None) -> dict:
+           model: str | None = None, about: str | None = None, strict: bool = False) -> dict:
     """Tourne les pièces autour d'un axe (haut = vertical ; droite = axe x ; avant = axe z), d'un angle en degrés
     (anti-horaire vu depuis le bout de l'axe : axe haut, 90° envoie la droite vers l'arrière), autour de `pivot` {x, z, k} (centre de la sélection par défaut)."""
     m = _current(model)
@@ -668,7 +706,7 @@ def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = Non
             R, t = geom.Rt(p["m"])
             p["m"] = geom.m_of(Q @ R, Q @ (t - P) + P)
             return p
-        return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "about": about}, dry_run)
+        return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "about": about}, dry_run, strict=strict)
     if pivot:
         P = np.array([pivot.get("x", 0) * 20, -pivot.get("k", 0) * 8, pivot.get("z", 0) * 20])
     else:
@@ -682,7 +720,8 @@ def rotate(select, deg: float = 90, axis: str = "haut", pivot: dict | None = Non
         R, t = geom.Rt(p["m"])
         p["m"] = geom.m_of(Q @ R, Q @ (t - P) + P)
         return p
-    return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "axis": axis, "pivot": pivot}, dry_run)
+    return _apply(m, ids, fn, "rotate", {"select": select, "deg": deg, "axis": axis, "pivot": pivot}, dry_run,
+                  strict=strict)
 
 
 def delete(select, force: bool = False, model: str | None = None) -> dict:
@@ -717,7 +756,7 @@ def recolor(select, color, model: str | None = None) -> dict:
     return out
 
 
-def replace(select, part: str, model: str | None = None) -> dict:
+def replace(select, part: str, model: str | None = None, strict: bool = False) -> dict:
     """Remplace la pièce (même position, même orientation, même couleur) : ex. tuile 1 × 1 → tuile ronde 1 × 1."""
     m = _current(model)
     m.guard()
@@ -728,7 +767,7 @@ def replace(select, part: str, model: str | None = None) -> dict:
     def fn(p):
         p["part"] = str(part)
         return p
-    out = _apply(m, ids, fn, "replace", {"select": select, "part": str(part)})
+    out = _apply(m, ids, fn, "replace", {"select": select, "part": str(part)}, strict=strict)
     warns = sorted({w for p in m.parts if p["id"] in ids for w in [_color_ok(str(part), p["color"])] if w})
     if warns:
         out["couleur"] = warns[:5]
@@ -887,13 +926,15 @@ def concept_generate(source: str, out_name: str | None = None, view: str | None 
 
 # ==================================================================== construction (V1)
 
-def mirror(select, plane_x: float = 0.0, copy: bool = True, dry_run: bool = False, model: str | None = None) -> dict:
+def mirror(select, plane_x: float = 0.0, copy: bool = True, dry_run: bool = False, model: str | None = None,
+           strict: bool = False) -> dict:
     """Reflète des pièces par le plan x = plane_x (gauche ↔ droite) : copy=true ajoute les copies (construire un côté,
     puis l'autre), false les déplace. Les pièces asymétriques sont remplacées par leur version miroir (Left ↔ Right)."""
     from atelier import build
     m = _current(model)
     m.guard()
     ids = select_ids(m.parts, select)
+    saved_next = m.state["next_id"]
     new, skipped = [], []
     for p in [q for q in m.parts if q["id"] in ids]:
         q = build.mirror_pose(p, float(plane_x))
@@ -919,7 +960,14 @@ def mirror(select, plane_x: float = 0.0, copy: bool = True, dry_run: bool = Fals
     if dry_run:
         r = engine.Scene(parts).check(touched=touched)
         info["essai"] = {"volent": r["floating"], "collisions": r["collisions"]}
+        m.state["next_id"] = saved_next
         return info
+    if strict:
+        try:
+            _strict_guard(m, parts, touched)
+        except ValueError:
+            m.state["next_id"] = saved_next
+            raise
     res = m.commit("mirror", {"select": select, "plane_x": plane_x, "copy": copy}, parts, touched=touched)
     return _scene_result(m, res, info)
 
