@@ -19,3 +19,4 @@ imgs/lego_omr_*/photo.jpg
 research/assets/15-donald-photo.png
 imgs/lego_chevre_*/photo.png   # photo trouvée sur le web, droits inconnus
 .echec
+node_modules/
