@@ -1,0 +1,2366 @@
+{
+  "name": "bench_v1",
+  "version": "1.0.0",
+  "created_at": "2026-12-15",
+  "description": "Benchmark gelé de 24 prompts (12 BrickBench Model + 6 BrickNet val tenus hors train + 6 sujets BrickForge perso) pour suivre la progression ELO/VQA contre Astra 6.3 et Gemini 4 Neon.",
+  "counts": {
+    "total": 24,
+    "brickbench_model": 12,
+    "bricknet_val": 6,
+    "brickforge_custom": 6
+  },
+  "tasks_sha256": "28f31b5c10fe6239fb669102fae8e0d4fb3838ccd5b5d93884bb5fccbdaee078",
+  "tasks": [
+    {
+      "id": "model-002",
+      "source": "brickbench_model",
+      "category": "character_knight",
+      "max_parts": 400,
+      "prompt": "A squat knight in bright-blue armor wears a helmet with two large ivory horns. He grips a broad shovel like a sword, with one foot planted on a small mound of dirt containing a red gem.",
+      "questions": [
+        {
+          "key": "knight",
+          "question": "Is there a recognizable knight?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "knight.build",
+          "question": "Does the knight have a squat build?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "knight"
+          ]
+        },
+        {
+          "key": "armor.color",
+          "question": "Is the knight's armor bright blue?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "knight"
+          ]
+        },
+        {
+          "key": "helmet",
+          "question": "Is the knight wearing a helmet?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "knight"
+          ]
+        },
+        {
+          "key": "horns",
+          "question": "Does the helmet have horns?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "helmet"
+          ]
+        },
+        {
+          "key": "horns.count",
+          "question": "Are there exactly two horns?",
+          "kind": "attribute",
+          "subtype": "count",
+          "dependencies": [
+            "horns"
+          ]
+        },
+        {
+          "key": "horns.color",
+          "question": "Are the horns ivory?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "horns"
+          ]
+        },
+        {
+          "key": "shovel",
+          "question": "Is there a shovel?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "shovel.shape",
+          "question": "Is the shovel broad?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "shovel"
+          ]
+        },
+        {
+          "key": "grip",
+          "question": "Is the knight gripping the shovel?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "knight",
+            "shovel"
+          ]
+        },
+        {
+          "key": "grip.sword",
+          "question": "Is the knight holding the shovel like a sword, rather than as if digging?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "grip"
+          ]
+        },
+        {
+          "key": "mound",
+          "question": "Is there a mound of dirt?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "foot",
+          "question": "Is one of the knight's feet planted on the mound?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "knight",
+            "mound"
+          ]
+        },
+        {
+          "key": "gem",
+          "question": "Is there a gem?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "gem.color",
+          "question": "Is the gem red?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "gem"
+          ]
+        },
+        {
+          "key": "gem.mound",
+          "question": "Is the gem in the mound?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "gem",
+            "mound"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-011",
+      "source": "brickbench_model",
+      "category": "vehicle_novelty",
+      "max_parts": 400,
+      "prompt": "A hamburger-shaped car with a sesame-seed bun, brown patty, yellow cheese, and green lettuce. Four thick green pickle slices serve as its wheels. A yellow sponge and a pink starfish sit side by side in an open cockpit cut into the top bun.",
+      "questions": [
+        {
+          "key": "car",
+          "question": "Is there a car shaped like a hamburger?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "bun.seeds",
+          "question": "Does the car's bun have sesame seeds?",
+          "kind": "attribute",
+          "subtype": "texture",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "cheese",
+          "question": "Does the car have a layer of cheese?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "lettuce",
+          "question": "Does the car have a layer of lettuce?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "wheels.count",
+          "question": "Does the car have exactly four wheels?",
+          "kind": "attribute",
+          "subtype": "count",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "wheels.type",
+          "question": "Are the car's wheels pickle slices?",
+          "kind": "attribute",
+          "subtype": "type",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "wheels.shape",
+          "question": "Are the car's wheels thick?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "cockpit",
+          "question": "Does the car have a cockpit?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "car"
+          ]
+        },
+        {
+          "key": "cockpit.open",
+          "question": "Is the cockpit open?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "cockpit"
+          ]
+        },
+        {
+          "key": "cockpit.bun",
+          "question": "Is the cockpit cut into the car's top bun?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "cockpit",
+            "car"
+          ]
+        },
+        {
+          "key": "sponge",
+          "question": "Is there a sponge figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "sponge.color",
+          "question": "Is the sponge yellow?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "sponge"
+          ]
+        },
+        {
+          "key": "starfish",
+          "question": "Is there a starfish figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "starfish.color",
+          "question": "Is the starfish pink?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "starfish"
+          ]
+        },
+        {
+          "key": "sponge.sit",
+          "question": "Is the sponge sitting in the cockpit?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "sponge",
+            "cockpit"
+          ]
+        },
+        {
+          "key": "starfish.sit",
+          "question": "Is the starfish sitting in the cockpit?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "starfish",
+            "cockpit"
+          ]
+        },
+        {
+          "key": "side",
+          "question": "Is the starfish beside the sponge?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "starfish",
+            "sponge"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-013",
+      "source": "brickbench_model",
+      "category": "vehicle_submarine",
+      "max_parts": 400,
+      "prompt": "A bright-yellow submarine with a rounded hull, red-rimmed circular portholes, and a cluster of bent periscopes on top. A large propeller projects from the rear. An upper hatch stands open, with a long-haired man peering out.",
+      "questions": [
+        {
+          "key": "sub",
+          "question": "Is there a recognizable submarine?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "sub.color",
+          "question": "Is the submarine bright yellow?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "sub"
+          ]
+        },
+        {
+          "key": "hull.shape",
+          "question": "Is the submarine's hull rounded?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "sub"
+          ]
+        },
+        {
+          "key": "portholes",
+          "question": "Does the submarine have portholes?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "sub"
+          ]
+        },
+        {
+          "key": "rims",
+          "question": "Do the portholes have rims?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "portholes"
+          ]
+        },
+        {
+          "key": "rims.color",
+          "question": "Are the rims red?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "rims"
+          ]
+        },
+        {
+          "key": "periscopes",
+          "question": "Does the submarine have periscopes?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "sub"
+          ]
+        },
+        {
+          "key": "periscopes.cluster",
+          "question": "Are the periscopes grouped together in a cluster?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "periscopes"
+          ]
+        },
+        {
+          "key": "periscopes.bent",
+          "question": "Are the periscopes bent?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "periscopes"
+          ]
+        },
+        {
+          "key": "hatch",
+          "question": "Does the submarine have a hatch on its upper side?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "sub"
+          ]
+        },
+        {
+          "key": "hatch.open",
+          "question": "Is the hatch open?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "hatch"
+          ]
+        },
+        {
+          "key": "man",
+          "question": "Is there a man figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "man.hair",
+          "question": "Does the man have long hair?",
+          "kind": "attribute",
+          "subtype": "type",
+          "dependencies": [
+            "man"
+          ]
+        },
+        {
+          "key": "peer",
+          "question": "Is the man peering out of the hatch?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "man",
+            "hatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-017",
+      "source": "brickbench_model",
+      "category": "mech_animal",
+      "max_parts": 400,
+      "prompt": "A squat green frog mech crouches on folded hind legs, with broad webbed feet. Two bulbous eyes sit above a wide mouth that opens into a cockpit. A pilot that is also a frog sits inside the mouth, and the mech’s small front arms are out in an asymmetric stance.",
+      "questions": [
+        {
+          "key": "mech",
+          "question": "Is there a mech shaped like a frog?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "mech.build",
+          "question": "Does the mech have a squat build?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "mech"
+          ]
+        },
+        {
+          "key": "crouch",
+          "question": "Is the mech crouching on its hind legs?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "mech"
+          ]
+        },
+        {
+          "key": "legs.folded",
+          "question": "Are the mech's hind legs folded?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "mech"
+          ]
+        },
+        {
+          "key": "cockpit",
+          "question": "Does the mech's mouth open into a cockpit?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "mech"
+          ]
+        },
+        {
+          "key": "pilot",
+          "question": "Is there a pilot figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "pilot.frog",
+          "question": "Is the pilot a frog?",
+          "kind": "attribute",
+          "subtype": "type",
+          "dependencies": [
+            "pilot"
+          ]
+        },
+        {
+          "key": "pilot.sit",
+          "question": "Is the pilot sitting inside the mech's mouth?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "pilot",
+            "mech"
+          ]
+        },
+        {
+          "key": "arms",
+          "question": "Does the mech have front arms?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "mech"
+          ]
+        },
+        {
+          "key": "arms.out",
+          "question": "Are the front arms held out?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "arms"
+          ]
+        },
+        {
+          "key": "arms.asym",
+          "question": "Are the front arms posed asymmetrically, each in a different position?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "arms"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-028",
+      "source": "brickbench_model",
+      "category": "vehicle_train",
+      "max_parts": 400,
+      "prompt": "A small blue steam engine has gold-colored trim, a tall chimney, and a large golden crest on its front. Its open cab holds a tiny green-clad engineer. Four driving wheels support the engine, and a low pointed pilot projects ahead of them. It stands alone on a short stretch of railway.",
+      "questions": [
+        {
+          "key": "engine",
+          "question": "Is there a recognizable steam engine?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "engine.color",
+          "question": "Is the engine blue?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "trim",
+          "question": "Does the engine have gold-colored trim?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "chimney",
+          "question": "Is the engine's chimney tall?",
+          "kind": "attribute",
+          "subtype": "size",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "crest",
+          "question": "Does the engine have a crest on its front?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "crest.color",
+          "question": "Is the crest golden?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "crest"
+          ]
+        },
+        {
+          "key": "cab.open",
+          "question": "Is the engine's cab open?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "engineer",
+          "question": "Is there an engineer figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "engineer.cab",
+          "question": "Is the engineer in the engine's cab?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "engineer",
+            "engine"
+          ]
+        },
+        {
+          "key": "engineer.color",
+          "question": "Is the engineer dressed in green?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "engineer"
+          ]
+        },
+        {
+          "key": "wheels.count",
+          "question": "Does the engine have exactly four driving wheels?",
+          "kind": "attribute",
+          "subtype": "count",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "pilot",
+          "question": "Does the engine have a pilot (a cowcatcher) at its front?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "engine"
+          ]
+        },
+        {
+          "key": "pilot.low",
+          "question": "Is the pilot low?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "pilot"
+          ]
+        },
+        {
+          "key": "pilot.pointed",
+          "question": "Is the pilot pointed?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "pilot"
+          ]
+        },
+        {
+          "key": "pilot.ahead",
+          "question": "Does the pilot project ahead of the engine's driving wheels?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "pilot",
+            "engine"
+          ]
+        },
+        {
+          "key": "railway",
+          "question": "Is there a stretch of railway?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "engine.railway",
+          "question": "Does the engine stand on the railway?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "engine",
+            "railway"
+          ]
+        },
+        {
+          "key": "alone",
+          "question": "Is the engine the only vehicle on the railway?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "engine",
+            "railway"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-031",
+      "source": "brickbench_model",
+      "category": "robot",
+      "max_parts": 400,
+      "prompt": "A small yellow, cube-bodied robot on black caterpillar tracks holds a worn brown boot with a green seedling growing from it. Its binocular-shaped eyes tilt down toward the plant, and one metal hand gently supports the boot’s toe.",
+      "questions": [
+        {
+          "key": "robot",
+          "question": "Is there a recognizable robot?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "robot.color",
+          "question": "Is the robot yellow?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "robot"
+          ]
+        },
+        {
+          "key": "body.shape",
+          "question": "Is the robot's body cube-shaped?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "robot"
+          ]
+        },
+        {
+          "key": "tracks",
+          "question": "Does the robot stand on caterpillar tracks?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "robot"
+          ]
+        },
+        {
+          "key": "boot",
+          "question": "Is there a boot?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "boot.color",
+          "question": "Is the boot brown?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "boot"
+          ]
+        },
+        {
+          "key": "boot.worn",
+          "question": "Does the boot look worn?",
+          "kind": "attribute",
+          "subtype": "texture",
+          "dependencies": [
+            "boot"
+          ]
+        },
+        {
+          "key": "hold",
+          "question": "Is the robot holding the boot?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "robot",
+            "boot"
+          ]
+        },
+        {
+          "key": "seedling",
+          "question": "Is there a seedling?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "grow",
+          "question": "Is the seedling growing from the boot?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "seedling",
+            "boot"
+          ]
+        },
+        {
+          "key": "eyes",
+          "question": "Does the robot have eyes?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "robot"
+          ]
+        },
+        {
+          "key": "eyes.shape",
+          "question": "Are the eyes shaped like binoculars?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "eyes"
+          ]
+        },
+        {
+          "key": "eyes.down",
+          "question": "Are the eyes tilted down toward the seedling?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "eyes",
+            "seedling"
+          ]
+        },
+        {
+          "key": "toe",
+          "question": "Is one of the robot's hands supporting the boot's toe?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "robot",
+            "boot"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-043",
+      "source": "brickbench_model",
+      "category": "sculpture_object",
+      "max_parts": 400,
+      "prompt": "A bright-blue balloon-dog sculpture stands on a white plinth. Its rounded segments pinch together at the joints, with a long muzzle, two upright ears, and a raised tail.",
+      "questions": [
+        {
+          "key": "dog",
+          "question": "Is there a recognizable balloon-dog sculpture?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "dog.color",
+          "question": "Is the sculpture bright blue?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "dog"
+          ]
+        },
+        {
+          "key": "plinth",
+          "question": "Is there a plinth?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "plinth.color",
+          "question": "Is the plinth white?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "plinth"
+          ]
+        },
+        {
+          "key": "on",
+          "question": "Does the sculpture stand on the plinth?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dog",
+            "plinth"
+          ]
+        },
+        {
+          "key": "muzzle",
+          "question": "Is the sculpture's muzzle long?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "dog"
+          ]
+        },
+        {
+          "key": "ears.pose",
+          "question": "Are the sculpture's ears upright?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "dog"
+          ]
+        },
+        {
+          "key": "tail.pose",
+          "question": "Is the sculpture's tail raised?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "dog"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-051",
+      "source": "brickbench_model",
+      "category": "architecture",
+      "max_parts": 400,
+      "prompt": "A small underground home is built into a grassy hill. A round green door sits beneath an arched brick surround, with small round windows on either side. Flowers border the path, and a little chimney emerges directly from the grass-covered roof.",
+      "questions": [
+        {
+          "key": "hill",
+          "question": "Is there a hill?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "hill.grass",
+          "question": "Is the hill grassy?",
+          "kind": "attribute",
+          "subtype": "texture",
+          "dependencies": [
+            "hill"
+          ]
+        },
+        {
+          "key": "home",
+          "question": "Is there a recognizable home?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "home.into",
+          "question": "Is the home built into the hill?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "home",
+            "hill"
+          ]
+        },
+        {
+          "key": "home.under",
+          "question": "Is the home underground?",
+          "kind": "attribute",
+          "subtype": "type",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "door.shape",
+          "question": "Is the home's door round?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "door.color",
+          "question": "Is the home's door green?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "surround",
+          "question": "Does the home's door have a surround?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "surround.shape",
+          "question": "Is the surround arched?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "surround"
+          ]
+        },
+        {
+          "key": "surround.material",
+          "question": "Does the surround look like brick?",
+          "kind": "attribute",
+          "subtype": "material",
+          "dependencies": [
+            "surround"
+          ]
+        },
+        {
+          "key": "door.beneath",
+          "question": "Does the home's door sit beneath the arch of the surround?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "surround"
+          ]
+        },
+        {
+          "key": "windows.shape",
+          "question": "Are the home's windows round?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "windows.sides",
+          "question": "Are there windows on both sides of the home's door?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "path",
+          "question": "Is there a path?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "flowers",
+          "question": "Are there flowers?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "border",
+          "question": "Do the flowers border the path?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "flowers",
+            "path"
+          ]
+        },
+        {
+          "key": "roof.grass",
+          "question": "Is the home's roof covered in grass?",
+          "kind": "attribute",
+          "subtype": "texture",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "chimney",
+          "question": "Does the home have a chimney?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "home"
+          ]
+        },
+        {
+          "key": "chimney.roof",
+          "question": "Does the chimney emerge directly from the grass on the home's roof?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "chimney",
+            "roof.grass"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-061",
+      "source": "brickbench_model",
+      "category": "nature_character",
+      "max_parts": 400,
+      "prompt": "A little golden flower has six broad petals surrounding a white circular face with black eyes and an enormous smile. Its slender green stalk bends slightly forward, and two pointed leaves spread to either side. The flower grows alone from a small patch of brown earth.",
+      "questions": [
+        {
+          "key": "flower",
+          "question": "Is there a recognizable flower?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "petals.color",
+          "question": "Are the flower's petals golden?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "petals.count",
+          "question": "Does the flower have exactly six petals?",
+          "kind": "attribute",
+          "subtype": "count",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "petals.shape",
+          "question": "Are the flower's petals broad?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "face",
+          "question": "Does the flower have a face?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "face.color",
+          "question": "Is the face white?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "face.shape",
+          "question": "Is the face circular?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "surround",
+          "question": "Do the flower's petals surround the face?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "eyes.color",
+          "question": "Are the face's eyes black?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "smile",
+          "question": "Does the face have a smile?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "stalk.shape",
+          "question": "Is the flower's stalk slender?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "stalk.bend",
+          "question": "Does the flower's stalk bend slightly toward the side the face points?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "face"
+          ]
+        },
+        {
+          "key": "leaves.count",
+          "question": "Does the flower have exactly two leaves?",
+          "kind": "attribute",
+          "subtype": "count",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "leaves.shape",
+          "question": "Are the flower's leaves pointed?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "leaves.spread",
+          "question": "Do the flower's leaves spread to opposite sides of the stalk?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "flower"
+          ]
+        },
+        {
+          "key": "earth",
+          "question": "Is there a patch of earth?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "grow",
+          "question": "Does the flower grow from the patch of earth?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "flower",
+            "earth"
+          ]
+        },
+        {
+          "key": "alone",
+          "question": "Does the flower grow alone from the patch of earth, with no other flower on it?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "grow"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-070",
+      "source": "brickbench_model",
+      "category": "animal_marine",
+      "max_parts": 400,
+      "prompt": "A blue dolphin leaps above a brilliant turquoise sea, its pale belly turned away from the rainbow. A bright rainbow arches behind its back between soft white clouds. The dolphin’s tail curves back toward a little burst of white spray, while gentle blue waves fill the space beneath the rainbow.",
+      "questions": [
+        {
+          "key": "dolphin",
+          "question": "Is there a recognizable dolphin?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "dolphin.color",
+          "question": "Is the dolphin blue?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "dolphin"
+          ]
+        },
+        {
+          "key": "sea",
+          "question": "Is there a sea?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "leap",
+          "question": "Is the dolphin posed leaping?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "dolphin"
+          ]
+        },
+        {
+          "key": "above",
+          "question": "Is the dolphin above the sea?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dolphin",
+            "sea"
+          ]
+        },
+        {
+          "key": "rainbow",
+          "question": "Is there a rainbow?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "rainbow.bright",
+          "question": "Is the rainbow bright?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "rainbow"
+          ]
+        },
+        {
+          "key": "belly.away",
+          "question": "Is the dolphin's belly turned away from the rainbow?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dolphin",
+            "rainbow"
+          ]
+        },
+        {
+          "key": "rainbow.behind",
+          "question": "Does the rainbow arch behind the dolphin's back?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "rainbow",
+            "dolphin"
+          ]
+        },
+        {
+          "key": "clouds",
+          "question": "Are there clouds?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "clouds.soft",
+          "question": "Do the clouds look soft?",
+          "kind": "attribute",
+          "subtype": "texture",
+          "dependencies": [
+            "clouds"
+          ]
+        },
+        {
+          "key": "between",
+          "question": "Does the rainbow arch between the clouds?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "rainbow",
+            "clouds"
+          ]
+        },
+        {
+          "key": "spray",
+          "question": "Is there a burst of spray?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "tail",
+          "question": "Does the dolphin's tail curve back toward the spray?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dolphin",
+            "spray"
+          ]
+        },
+        {
+          "key": "waves",
+          "question": "Are there waves?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "sea.color",
+          "question": "Apart from the waves, is the sea a brilliant turquoise?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "sea",
+            "waves"
+          ]
+        },
+        {
+          "key": "waves.fill",
+          "question": "Do the waves fill the space beneath the rainbow?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "waves",
+            "rainbow"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-085",
+      "source": "brickbench_model",
+      "category": "character_pirate",
+      "max_parts": 400,
+      "prompt": "A smiling pirate in a bright red coat wears a large black hat edged in gold. Instead of a blade, his sword carries a thick plume of multicolored feathers. He holds the feather sword upright beside his face, with its handle firmly in his hand. A broad belt and oversized boots complete his cheerful, theatrical costume.",
+      "questions": [
+        {
+          "key": "pirate",
+          "question": "Is there a recognizable pirate figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "smile",
+          "question": "Is the pirate smiling?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "pirate"
+          ]
+        },
+        {
+          "key": "coat",
+          "question": "Is the pirate wearing a coat?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "pirate"
+          ]
+        },
+        {
+          "key": "coat.color",
+          "question": "Is the coat bright red?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "coat"
+          ]
+        },
+        {
+          "key": "hat",
+          "question": "Is the pirate wearing a hat?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "pirate"
+          ]
+        },
+        {
+          "key": "hat.color",
+          "question": "Is the hat black?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "hat"
+          ]
+        },
+        {
+          "key": "hat.edge",
+          "question": "Is the hat edged in gold?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "hat"
+          ]
+        },
+        {
+          "key": "sword",
+          "question": "Is there a feather sword, that is, a sword hilt carrying feathers in place of a blade?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "feathers.shape",
+          "question": "Do the feathers form a thick plume?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "sword"
+          ]
+        },
+        {
+          "key": "feathers.color",
+          "question": "Are the feathers multicolored?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "sword"
+          ]
+        },
+        {
+          "key": "hold",
+          "question": "Is the pirate holding the feather sword?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "pirate",
+            "sword"
+          ]
+        },
+        {
+          "key": "upright",
+          "question": "Is the feather sword upright?",
+          "kind": "attribute",
+          "subtype": "state",
+          "dependencies": [
+            "sword"
+          ]
+        },
+        {
+          "key": "face",
+          "question": "Is the feather sword beside the pirate's face?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "sword",
+            "pirate"
+          ]
+        },
+        {
+          "key": "grip",
+          "question": "Is the feather sword's handle gripped in the pirate's hand?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "hold"
+          ]
+        },
+        {
+          "key": "belt",
+          "question": "Is the pirate wearing a belt?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "pirate"
+          ]
+        },
+        {
+          "key": "belt.shape",
+          "question": "Is the belt broad?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "belt"
+          ]
+        },
+        {
+          "key": "boots",
+          "question": "Is the pirate wearing boots?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "pirate"
+          ]
+        },
+        {
+          "key": "boots.size",
+          "question": "Are the boots oversized for the pirate?",
+          "kind": "attribute",
+          "subtype": "size",
+          "dependencies": [
+            "boots"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-093",
+      "source": "brickbench_model",
+      "category": "creature_dragon",
+      "max_parts": 400,
+      "prompt": "A slender red dragon with a pale belly stands beside a round golden gong. He holds a small mallet raised toward it, with his other hand gripping the gong’s rim. Two little antlers rise above his head, long whiskers curl from his snout, and his tail coils around his feet.",
+      "questions": [
+        {
+          "key": "dragon",
+          "question": "Is there a recognizable dragon?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "dragon.shape",
+          "question": "Is the dragon slender?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "dragon"
+          ]
+        },
+        {
+          "key": "dragon.color",
+          "question": "Is the dragon red?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "dragon"
+          ]
+        },
+        {
+          "key": "belly.color",
+          "question": "Is the dragon's belly pale?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "dragon"
+          ]
+        },
+        {
+          "key": "gong",
+          "question": "Is there a gong?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "gong.color",
+          "question": "Is the gong golden?",
+          "kind": "attribute",
+          "subtype": "color",
+          "dependencies": [
+            "gong"
+          ]
+        },
+        {
+          "key": "beside",
+          "question": "Is the dragon standing beside the gong?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dragon",
+            "gong"
+          ]
+        },
+        {
+          "key": "mallet",
+          "question": "Is there a mallet?",
+          "kind": "entity",
+          "subtype": "whole",
+          "dependencies": []
+        },
+        {
+          "key": "hold",
+          "question": "Is the dragon holding the mallet?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "dragon",
+            "mallet"
+          ]
+        },
+        {
+          "key": "raised",
+          "question": "Is the mallet raised toward the gong?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "hold",
+            "gong"
+          ]
+        },
+        {
+          "key": "rim",
+          "question": "Does the dragon grip the gong's rim with the hand not holding the mallet?",
+          "kind": "relation",
+          "subtype": "action",
+          "dependencies": [
+            "hold",
+            "gong"
+          ]
+        },
+        {
+          "key": "antlers",
+          "question": "Does the dragon have antlers?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "dragon"
+          ]
+        },
+        {
+          "key": "whiskers",
+          "question": "Does the dragon have whiskers?",
+          "kind": "entity",
+          "subtype": "part",
+          "dependencies": [
+            "dragon"
+          ]
+        },
+        {
+          "key": "whiskers.shape",
+          "question": "Are the whiskers long?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "dependencies": [
+            "whiskers"
+          ]
+        },
+        {
+          "key": "whiskers.curl",
+          "question": "Do the whiskers curl from the dragon's snout?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "whiskers"
+          ]
+        },
+        {
+          "key": "tail",
+          "question": "Does the dragon's tail coil around its feet?",
+          "kind": "relation",
+          "subtype": "spatial",
+          "dependencies": [
+            "dragon"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-199-bh-hulk",
+      "source": "bricknet_val",
+      "category": "brickheadz",
+      "bricknet_val_id": 199,
+      "ref_parts": 98,
+      "graph_sig": "b804289a84a28e91",
+      "max_parts": 250,
+      "prompt": "A LEGO BrickHeadz-style green muscular character with black hair, purple shorts, and blocky proportions on a display posture.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Is the build a blocky BrickHeadz-style humanoid character?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the character's skin primarily green?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does the character have dark/black hair on top of the head?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does the character wear purple pants or shorts?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Does the character have two eyes on the front of the blocky head?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-252-bh-character",
+      "source": "bricknet_val",
+      "category": "brickheadz",
+      "bricknet_val_id": 252,
+      "ref_parts": 75,
+      "graph_sig": "49f46a4c7cf4b670",
+      "max_parts": 250,
+      "prompt": "A LEGO BrickHeadz-style female figure with brown hair, a pink torso with a white circular emblem, and blocky proportions.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Is the build a blocky BrickHeadz-style character figure?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Does the figure have brown hair framing its head?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Is the torso primarily pink?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Is there a white circular or central accent on the pink torso?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q3"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Are two distinct eyes visible on the front of the head?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-005-orange-truck",
+      "source": "bricknet_val",
+      "category": "vehicle_truck",
+      "bricknet_val_id": 5,
+      "ref_parts": 78,
+      "graph_sig": "7f214d02435cf546",
+      "max_parts": 250,
+      "prompt": "A blocky orange semi-truck cab with dark windows, a front grille, headlights, and black wheels.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build clearly depict a semi-truck cab?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the cab body primarily orange?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does the cab have dark windshield/window accents?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does the front have a grille and/or headlights?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Does the truck rest on wheels?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-066-blue-sports-car",
+      "source": "bricknet_val",
+      "category": "vehicle_car",
+      "bricknet_val_id": 66,
+      "ref_parts": 53,
+      "graph_sig": "4d0b34874c7c3c1f",
+      "max_parts": 250,
+      "prompt": "A compact blue sports car with transparent windshield windows, a prominent rear spoiler, and four wheels.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build clearly depict a sports car?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the car body primarily blue?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does the car have a rear spoiler?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does the car have transparent windows or a windshield?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Does the car have four wheels?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-020-green-dino",
+      "source": "bricknet_val",
+      "category": "animal_dino",
+      "bricknet_val_id": 20,
+      "ref_parts": 81,
+      "graph_sig": "33b9d4e8a0bce69a",
+      "max_parts": 250,
+      "prompt": "A stylized bipedal green and lime-green dinosaur standing on two sturdy legs with a tail and upright head.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build depict a bipedal dinosaur-like creature?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the creature primarily green and/or lime green?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does it stand upright on two hind legs?",
+          "kind": "attribute",
+          "subtype": "pose",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does it have a distinct head and a tail?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bn-val-092-star-destroyer",
+      "source": "bricknet_val",
+      "category": "scifi_ship",
+      "bricknet_val_id": 92,
+      "ref_parts": 100,
+      "graph_sig": "5700eb625e5717da",
+      "max_parts": 250,
+      "prompt": "A micro-scale triangular wedge-shaped starship cruiser with a raised bridge tower at the rear, built in dark and gray bricks.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build depict a triangular wedge-shaped starship?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Does the hull narrow toward a pointed front bow?",
+          "kind": "attribute",
+          "subtype": "shape",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Is there a raised bridge superstructure near the rear?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Is the starship primarily built in dark or gray tones?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-green-sea-turtle",
+      "source": "brickforge_custom",
+      "category": "animal_marine",
+      "max_parts": 400,
+      "prompt": "A realistic green sea turtle (Chelonia mydas) with a domed olive-and-brown patterned carapace, a tan plastron underneath, a sculpted head with dark eyes, two long swept-back front flippers, and two shorter rear flippers.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Is the build clearly recognizable as a sea turtle?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Does it have a domed carapace in olive, brown, or dark green tones?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does it have two long front flippers and two shorter rear flippers?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does it have a distinct head with visible eyes?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Is the underside/plastron lighter (tan or sand) than the top shell?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-maneki-neko",
+      "source": "brickforge_custom",
+      "category": "sculpture_culture",
+      "max_parts": 400,
+      "prompt": "A white Japanese Maneki-neko lucky cat sitting upright with one raised beckoning paw, a red collar with a small gold bell, pink inner ears, dark eyes, and a golden oval coin held against its belly.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build clearly depict a sitting cat figurine?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the cat's body primarily white?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Is one front paw raised upward in a beckoning pose?",
+          "kind": "attribute",
+          "subtype": "pose",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does the cat wear a red collar?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Are there golden details (bell and/or coin) on the front?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-red-panda",
+      "source": "brickforge_custom",
+      "category": "animal_mammal",
+      "max_parts": 400,
+      "prompt": "A cute sitting red panda with rust-orange fur, a white muzzle and white-tipped pointed ears, dark brown legs, and a long bushy orange-and-brown ringed tail.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build depict a red panda or fox-like mammal?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is its main fur rust-orange or reddish-brown?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does it have white facial markings or white-tipped ears?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does it have a long bushy tail with alternating bands?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-vintage-camera",
+      "source": "brickforge_custom",
+      "category": "object_retro",
+      "max_parts": 400,
+      "prompt": "A vintage black-and-silver SLR camera with a cylindrical protruding lens at the front, a top viewfinder hump, a metallic shutter button, and a small flash mount.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build clearly depict a camera?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Does it have a protruding round lens on the front?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Is the camera body black with silver or light-gray top trim?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does it have a raised viewfinder prism on top and a shutter button?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-lighthouse",
+      "source": "brickforge_custom",
+      "category": "architecture_coastal",
+      "max_parts": 400,
+      "prompt": "A tall red-and-white horizontally striped coastal lighthouse standing on a dark-gray rocky outcrop, topped by a narrow gallery balcony, a transparent yellow lantern room, and a pointed red roof.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Does the build clearly depict a coastal lighthouse?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Does the tower have alternating red and white horizontal stripes?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does it stand on a rocky gray base?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Is there a transparent yellow lantern room near the top?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Does it have a pointed or domed roof above the lantern?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bf-bh-astronaut",
+      "source": "brickforge_custom",
+      "category": "brickheadz",
+      "max_parts": 400,
+      "prompt": "A LEGO BrickHeadz-style white space astronaut standing on a small black display base, wearing a helmet with a shiny gold visor, a blue-and-red chest control panel, and a white oxygen backpack.",
+      "questions": [
+        {
+          "key": "q1",
+          "text": "Is the build a blocky BrickHeadz-style astronaut figurine?",
+          "kind": "entity",
+          "subtype": "whole",
+          "deps": []
+        },
+        {
+          "key": "q2",
+          "text": "Is the spacesuit primarily white?",
+          "kind": "attribute",
+          "subtype": "color",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q3",
+          "text": "Does the helmet feature a gold or yellow visor?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q4",
+          "text": "Does the astronaut have a backpack on its back?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        },
+        {
+          "key": "q5",
+          "text": "Does the figure stand on a small black display base?",
+          "kind": "attribute",
+          "subtype": "part",
+          "deps": [
+            "q1"
+          ]
+        }
+      ]
+    }
+  ]
+}
