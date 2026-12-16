@@ -60,7 +60,7 @@ def run_sft_probe(model: str, data_dir: Path, cfg: dict, iters: int, work_dir: P
         "--batch-size", str(cfg["bs"]),
         "--gradient-accumulation-steps", str(cfg["ga"]),
         "--iters", str(iters),
-        "--val-batches", "0",
+        "--val-batches", "1",
         "--steps-per-report", "4",
         "--steps-per-eval", "999999",
         "--steps-per-save", "999999",
@@ -69,9 +69,8 @@ def run_sft_probe(model: str, data_dir: Path, cfg: dict, iters: int, work_dir: P
         "--progress-file", str(prog),
         "--output-path", str(out_p),
         "--train-on-completions",
+        "--grad-checkpoint" if cfg["gc"] else "--no-grad-checkpoint",
     ]
-    if cfg["gc"]:
-        cmd.append("--grad-checkpoint")
 
     t0 = time.perf_counter()
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
