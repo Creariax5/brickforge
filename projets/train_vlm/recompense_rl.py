@@ -160,8 +160,9 @@ def _analyze_completion(completion: str) -> dict[str, Any]:
     slenderness = height / foot_span  # > 5 = tour très instable
 
     stab_com = math.exp(-out_dist / 20.0)
-    stab_base = 1.0 if slenderness <= 3.5 else math.exp(-(slenderness - 3.5) / 4.0)
-    info["stability_score"] = round(float(0.65 * stab_com + 0.35 * stab_base), 4)
+    stab_base = 1.0 if slenderness <= 3.5 else math.exp(-(slenderness - 3.5) / 3.0)
+    # Produit physique : un poteau aiguille 1x1x72 (stab_base ~ 0) ne peut plus tricher à 0,65 !
+    info["stability_score"] = round(float(stab_com * stab_base), 4)
     return info
 
 
@@ -176,9 +177,10 @@ def reward_syntax_and_length(*, prompts, completions, **kwargs) -> list[float]:
             continue
         parse_frac = min(1.0, n_val / max(n_act, 1))
         exact_bonus = 0.35 if info["ok_parse"] else 0.0
-        # Encourage les constructions substantielles (15–150 pièces), pénalise les micro-arrêts <10p
-        len_score = min(1.0, n_val / 20.0) if n_val < 20 else 1.0
-        scores.append(round(float(0.45 * parse_frac + 0.20 * len_score + exact_bonus), 4))
+        # Anti-hack : récompense la diversité réelle (pièces distinctes), jamais le spam de 70× la même brique !
+        n_uniq = len({p.part_id for p in info["tree"].parts})
+        uniq_score = min(1.0, n_uniq / 6.0)
+        scores.append(round(float(0.55 * parse_frac + 0.10 * uniq_score + exact_bonus), 4))
     return scores
 
 
@@ -296,11 +298,15 @@ def reward_prompt_colors(*, prompts, completions, **kwargs) -> list[float]:
             scores.append(0.5)  # Neutre si aucune couleur demandée
             continue
 
-        used_names = {cat.code_to_color.get(p.color, "").lower() for p in info["tree"].parts}
+        parts = info["tree"].parts
+        n_parts = len(parts)
+        min_count = max(1, math.ceil(0.05 * n_parts)) if n_parts >= 20 else 1
+        color_counts = Counter(cat.code_to_color.get(p.color, "").lower() for p in parts)
         hits = 0
         for fam in asked:
             accepted = _COLOR_FAMILIES[fam]
-            if any(any(a in u for a in accepted) for u in used_names):
+            fam_parts = sum(cnt for cname, cnt in color_counts.items() if any(a in cname for a in accepted))
+            if fam_parts >= min_count:
                 hits += 1
         scores.append(round(float(hits / len(asked)), 4))
     return scores
@@ -315,11 +321,11 @@ GRPO_REWARD_FUNCS = [
 ]
 
 GRPO_REWARD_WEIGHTS = [
-    0.20,  # syntaxe & longueur
+    0.15,  # syntaxe exacte & diversité minimale (sans biais de longueur brute)
     0.30,  # zéro collision PyBullet
-    0.15,  # stabilité sous gravité
-    0.25,  # anti-tour / diversité / finitions LEGO
-    0.10,  # respect des couleurs du prompt
+    0.15,  # stabilité physique multiplicative (anti-poteau)
+    0.35,  # anti-tour / diversité / finitions LEGO (88,9 % accord Gemma)
+    0.05,  # respect des couleurs du prompt (>= 5 % des pièces)
 ]
 
 

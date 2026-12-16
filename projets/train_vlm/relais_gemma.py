@@ -83,6 +83,20 @@ PREFACE = (
 CHOICE_RE = re.compile(r"\A\s*([12])\s*\Z")
 
 
+def _parse_winner(raw: str) -> str | None:
+    """Parse le verdict Gemma 4 31B ('1'/'2' officiel BrickBench -> 'A'/'B')."""
+    txt = (raw or "").strip()
+    m = CHOICE_RE.match(txt)
+    if m:
+        return "A" if m.group(1) == "1" else "B"
+    low = txt.lower()
+    if low in ("a", "build a", "model a", "1."):
+        return "A"
+    if low in ("b", "build b", "model b", "2."):
+        return "B"
+    return None
+
+
 def _wait_pid_exit(pid: int | None, timeout: float = 60.0) -> None:
     if not pid:
         return
