@@ -40,6 +40,7 @@ class StepStats:
     rejected_edge_syntax: int = 0
     rejected_collision: int = 0
     rejected_duplicate: int = 0
+    rejected_loop: int = 0
     repaired_edges: int = 0
     backtrack_aborts: int = 0
     physics_ms: float = 0.0
@@ -53,14 +54,17 @@ class StepStats:
 class IncrementalBrickValidator:
     """Validateur physique et grammatical incrémental pour séquences texte BrickNet."""
 
-    def __init__(self, tau: float | None = None):
+    def __init__(self, tau: float | None = None, max_identical_chain: int | None = 6):
         self.catalog = bn_tree.load_catalog()
         self.scene = collision.CollisionScene(tau=tau)
+        self.max_identical_chain = max_identical_chain
         self.parts: list[Part] = []
         self.edges: list[Edge] = []
         self.mats: list[np.ndarray] = []
         self.lines: list[str] = []
         self._placed_keys: set[tuple[int, bytes]] = set()
+        self._last_chain_sig: tuple[int, int, str] | None = None
+        self._chain_run_len: int = 0
         self.physics_ms: float = 0.0
 
     def close(self) -> None:
@@ -166,12 +170,26 @@ class IncrementalBrickValidator:
         if not ok:
             return False, p_reason
 
+        # Garde-fou anti-boucle dégénérée (évite les tours/bâtons infinis de 45× la même brique)
+        parts_tokens = edge_line.strip().split(None, 1)
+        edge_body = parts_tokens[1] if len(parts_tokens) > 1 else edge_line.strip()
+        is_prev_parent = (edge.parent == len(self.parts) - 1)
+        chain_sig = (part.part_id, part.color, edge_body) if is_prev_parent else None
+        if self.max_identical_chain is not None and chain_sig is not None:
+            next_run = (self._chain_run_len + 1) if chain_sig == self._last_chain_sig else 1
+            if next_run > self.max_identical_chain:
+                return False, "repeat_loop"
+        else:
+            next_run = 0
+
         nid = bn_tree.i2id(len(self.parts))
         self.parts.append(part)
         self.edges.append(edge)
         self.mats.append(child_mat)
         self.scene.add(part.part_id, child_mat)
         self._placed_keys.add((part.part_id, np.round(child_mat, 3).tobytes()))
+        self._last_chain_sig = chain_sig
+        self._chain_run_len = next_run
         self.lines.append(f"{nid} {self.catalog.id_to_name[part.part_id]} | {self.catalog.code_to_color[part.color]}")
         self.lines.append(edge_line.strip())
         return True, "ok"
@@ -501,6 +519,8 @@ def generate_constrained(
                     elif reason == "duplicate":
                         stats.rejected_duplicate += 1
                         last_valid_part = (node_line, part, edge_line)
+                    elif reason == "repeat_loop":
+                        stats.rejected_loop += 1
                     else:
                         stats.rejected_edge_syntax += 1
 
