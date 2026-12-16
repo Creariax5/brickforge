@@ -494,7 +494,7 @@ HTML_PAGE = r"""<!doctype html>
     <div class="card">
       <div class="card-head">
         <div class="card-title">
-          Débit &amp; Learning Rate
+          Débit MLX (tok/s)
           <span class="legend">
             <span class="lg-item"><span class="lg-sw" style="background:var(--amber)"></span>tok/s</span>
           </span>
@@ -647,7 +647,8 @@ function smartTickFmt(val, span, unit) {
 function drawChart(svgId, tipId, seriesList, opts = {}) {
   const svg = document.getElementById(svgId);
   const tip = document.getElementById(tipId);
-  const W = 620, H = 220, pad = { l: 54, r: 16, t: 14, b: 26 };
+  const W = Math.max(460, Math.round(svg.clientWidth || 620));
+  const H = 220, pad = { l: 54, r: 16, t: 14, b: 26 };
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
 
   const allPts = seriesList.flatMap(s => s.pts || []);
@@ -756,9 +757,14 @@ function drawChart(svgId, tipId, seriesList, opts = {}) {
   const dotsG = document.getElementById(`${svgId}_dots`);
 
   hit.onmousemove = (ev) => {
-    const rect = svg.getBoundingClientRect();
-    const mx = ((ev.clientX - rect.left) / rect.width) * W;
-    const targetX = minX + ((mx - pad.l) / (W - pad.l - pad.r)) * (maxX - minX);
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const pt = svg.createSVGPoint();
+    pt.x = ev.clientX;
+    pt.y = ev.clientY;
+    const mx = pt.matrixTransform(ctm.inverse()).x;
+    const clampedMx = Math.max(pad.l, Math.min(W - pad.r, mx));
+    const targetX = minX + ((clampedMx - pad.l) / (W - pad.l - pad.r)) * (maxX - minX);
 
     // Find closest x on the primary series
     const refSeries = seriesList.find(s => s.pts.length) || seriesList[0];
@@ -790,9 +796,13 @@ function drawChart(svgId, tipId, seriesList, opts = {}) {
     dotsG.innerHTML = dotsHtml;
     tip.innerHTML = tipRows;
     tip.style.display = 'block';
-    const pxLeft = (cx / W) * rect.width;
-    const placeLeft = pxLeft > rect.width * 0.62;
-    tip.style.left = placeLeft ? `${Math.max(8, pxLeft - tip.offsetWidth - 14)}px` : `${Math.min(rect.width - tip.offsetWidth - 8, pxLeft + 14)}px`;
+    const wrapRect = svg.parentElement.getBoundingClientRect();
+    const cPt = svg.createSVGPoint();
+    cPt.x = cx;
+    cPt.y = pad.t;
+    const pxLeft = cPt.matrixTransform(ctm).x - wrapRect.left;
+    const placeLeft = pxLeft > wrapRect.width * 0.62;
+    tip.style.left = placeLeft ? `${Math.max(8, pxLeft - tip.offsetWidth - 14)}px` : `${Math.min(wrapRect.width - tip.offsetWidth - 8, pxLeft + 14)}px`;
     tip.style.top = '10px';
   };
   hit.onmouseleave = () => {
@@ -845,7 +855,7 @@ function renderCharts(d) {
   drawChart('chartTps', 'tipTps', [
     { name: 'tok/s brut', color: '#fbbf24', pts: tpsRaw, width: showEma ? 1.3 : 2.1, opacity: showEma ? 0.34 : 1, fill: !showEma, hideTip: showEma },
     ...(showEma ? [{ name: 'tok/s EMA', color: '#fbbf24', pts: tpsEma, width: 2.4, fill: true }] : []),
-  ], { floor: 0, minSpan: 20, tipFmt: v => v.toFixed(1) + ' tok/s' });
+  ], { floor: 0, minSpan: 35, tipFmt: v => v.toFixed(1) + ' tok/s' });
 
   // 4. Memory MLX (CORRIGÉ : échelle 0–36 Go fixe + Active MLX + Peak MLX + barre de répartition!)
   const memPeak = tp.filter(p => p.peak_gb != null).map(p => ({ x: p.iter, y: p.peak_gb }));
