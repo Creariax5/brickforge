@@ -256,6 +256,7 @@ def main() -> int:
     ap.add_argument("--eval-every", type=int, default=250)
     ap.add_argument("--report-every", type=int, default=10)
     ap.add_argument("--grad-checkpoint", action="store_true", default=False)
+    ap.add_argument("--load-in-4bit", action="store_true", default=False, help="Active QLoRA NF4 4-bit (requis pour GPU 24 Go comme L4)")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -263,8 +264,8 @@ def main() -> int:
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
-    from peft import LoraConfig, PeftModel, get_peft_model
-    from transformers import AutoModelForImageTextToText, AutoProcessor
+    from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
+    from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
     from torch.utils.data import DataLoader
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -283,14 +284,25 @@ def main() -> int:
         processor.tokenizer.pad_token = processor.tokenizer.eos_token
     processor.tokenizer.padding_side = "right"
 
-    model = AutoModelForImageTextToText.from_pretrained(
-        args.model,
-        dtype=torch.bfloat16,
-        attn_implementation="sdpa",
-        device_map="cuda",
-    )
+    load_kwargs: dict[str, Any] = {
+        "dtype": torch.bfloat16,
+        "attn_implementation": "sdpa",
+        "device_map": "cuda",
+    }
+    if args.load_in_4bit:
+        load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_use_double_quant=True,
+        )
+        args.grad_checkpoint = True
+
+    model = AutoModelForImageTextToText.from_pretrained(args.model, **load_kwargs)
     model.config.use_cache = False
-    if args.grad_checkpoint:
+    if args.load_in_4bit:
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    elif args.grad_checkpoint:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     # Gèle l'encodeur vision (cohérent avec MLX-VLM) et applique LoRA r64 sur le backbone texte
