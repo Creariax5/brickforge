@@ -1,0 +1,22 @@
+{
+  "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+  "algorithm": "sft",
+  "data": "~/brickforge_train/phase3_vlm/stage1",
+  "train_type": "lora",
+  "lora_rank": 64,
+  "lora_alpha": 128,
+  "learning_rate": 0.0001,
+  "warmup_steps": 200,
+  "batch_size": 1,
+  "gradient_accumulation_steps": 8,
+  "iters": 60000,
+  "val_batches": 20,
+  "steps_per_report": 20,
+  "steps_per_eval": 1500,
+  "steps_per_save": 1500,
+  "max_seq_length": 1536,
+  "seed": 42,
+  "grad_checkpoint": true,
+  "train_on_completions": true,
+  "extra_args": ["--lr-schedule", "cosine_decay", "--min-learning-rate", "5e-6"]
+}

@@ -140,7 +140,7 @@ def build_train_cmd(run_dir: Path, cfg: dict[str, Any], resume: bool) -> list[st
         "--task", str(cfg.get("task", "vlm")),
         "--algorithm", str(cfg.get("algorithm", "sft")),
         "--model", str(cfg["model"]),
-        "--data", str(cfg["data"]),
+        "--data", os.path.expanduser(str(cfg["data"])),
         "--train-type", str(cfg.get("train_type", "lora")),
         "--lora-rank", str(cfg.get("lora_rank", 16)),
         "--lora-alpha", str(cfg.get("lora_alpha", 32)),
