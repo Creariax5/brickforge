@@ -284,7 +284,7 @@ def worker_judge_gemma(
     if DEFAULT_ELO_SCRIPT.exists() and (out_dir / "align.jsonl").exists() and (out_dir / "design.jsonl").exists():
         elo_json = out_dir / "elo.json"
         subprocess.run(
-            [sys.executable, str(DEFAULT_ELO_SCRIPT), str(out_dir / "align.jsonl"), str(out_dir / "design.jsonl"), "--json", str(elo_json)],
+            [sys.executable, str(DEFAULT_ELO_SCRIPT), str(out_dir / "align.jsonl"), str(out_dir / "design.jsonl"), "--out", str(elo_json)],
             check=False,
         )
         if elo_json.exists():
