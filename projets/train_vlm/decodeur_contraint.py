@@ -63,8 +63,7 @@ class IncrementalBrickValidator:
         self.mats: list[np.ndarray] = []
         self.lines: list[str] = []
         self._placed_keys: set[tuple[int, bytes]] = set()
-        self._last_chain_sig: tuple[int, int, str] | None = None
-        self._chain_run_len: int = 0
+        self._step_sigs: list[tuple[int, int, int, str]] = []
         self.physics_ms: float = 0.0
 
     def close(self) -> None:
@@ -170,17 +169,24 @@ class IncrementalBrickValidator:
         if not ok:
             return False, p_reason
 
-        # Garde-fou anti-boucle dégénérée (évite les tours/bâtons infinis de 45× la même brique)
+        # Garde-fou anti-boucle dégénérée (période 1 : tours X->X->X, période 2 : échelles X->Y->X->Y, période 3)
         parts_tokens = edge_line.strip().split(None, 1)
         edge_body = parts_tokens[1] if len(parts_tokens) > 1 else edge_line.strip()
-        is_prev_parent = (edge.parent == len(self.parts) - 1)
-        chain_sig = (part.part_id, part.color, edge_body) if is_prev_parent else None
-        if self.max_identical_chain is not None and chain_sig is not None:
-            next_run = (self._chain_run_len + 1) if chain_sig == self._last_chain_sig else 1
-            if next_run > self.max_identical_chain:
+        parent_lag = len(self.parts) - edge.parent
+        sig = (part.part_id, part.color, parent_lag, edge_body)
+        if self.max_identical_chain is not None and parent_lag <= 3:
+            tail = self._step_sigs[-18:] + [sig]
+            n_t = len(tail)
+            # Période 1 : > max_identical_chain répétitions consécutives (défaut >6)
+            p1_len = self.max_identical_chain + 1
+            if n_t >= p1_len and all(x == sig for x in tail[-p1_len:]):
                 return False, "repeat_loop"
-        else:
-            next_run = 0
+            # Période 2 : 4 cycles complets identiques (8 pièces alternées en échelle)
+            if n_t >= 8 and tail[-8:-6] == tail[-6:-4] == tail[-4:-2] == tail[-2:]:
+                return False, "repeat_loop"
+            # Période 3 : 3 cycles complets identiques (9 pièces en spirale répétitive)
+            if n_t >= 9 and tail[-9:-6] == tail[-6:-3] == tail[-3:]:
+                return False, "repeat_loop"
 
         nid = bn_tree.i2id(len(self.parts))
         self.parts.append(part)
@@ -188,8 +194,7 @@ class IncrementalBrickValidator:
         self.mats.append(child_mat)
         self.scene.add(part.part_id, child_mat)
         self._placed_keys.add((part.part_id, np.round(child_mat, 3).tobytes()))
-        self._last_chain_sig = chain_sig
-        self._chain_run_len = next_run
+        self._step_sigs.append(sig)
         self.lines.append(f"{nid} {self.catalog.id_to_name[part.part_id]} | {self.catalog.code_to_color[part.color]}")
         self.lines.append(edge_line.strip())
         return True, "ok"
