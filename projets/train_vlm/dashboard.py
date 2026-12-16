@@ -608,9 +608,11 @@ function copyLog() {
 function fmtDur(sec) {
   if (sec == null || !isFinite(sec)) return '—';
   sec = Math.max(0, Math.round(sec));
-  const h = Math.floor(sec / 3600);
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
+  if (d > 0) return `${d}j ${String(h).padStart(2,'0')}h ${String(m).padStart(2,'0')}m`;
   if (h > 0) return `${h}h ${String(m).padStart(2,'0')}m`;
   if (m > 0) return `${m}m ${String(s).padStart(2,'0')}s`;
   return `${s}s`;
@@ -990,9 +992,14 @@ async function refresh() {
   bar.classList.toggle('running', state === 'running');
 
   const etaS = lastT.eta_s;
-  const etaFinish = (etaS != null && state === 'running')
-    ? new Date(Date.now() + etaS * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    : null;
+  let etaFinish = null;
+  if (etaS != null && state === 'running') {
+    const endDt = new Date(Date.now() + etaS * 1000);
+    const sameDay = endDt.toDateString() === new Date().toDateString();
+    etaFinish = sameDay
+      ? endDt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+      : endDt.toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
   document.getElementById('heroMeta').innerHTML = [
     `<span>Écoulé <strong>${fmtDur(lastT.elapsed_s)}</strong></span>`,
     `<span>ETA <strong>${etaS != null ? fmtDur(etaS) : '—'}</strong>${etaFinish ? ` (fin ~${etaFinish})` : ''}</span>`,
