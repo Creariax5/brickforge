@@ -1,0 +1,463 @@
+"""Entraînement Turbo BF16 LoRA r64 sur Google Colab H100 80 Go — Qwen3.5-9B VLM (Phase 4 #29).
+
+Conçu pour exploiter à 100 % un GPU NVIDIA H100 80 Go (ou A100) via Colab CLI :
+  - Charge `Qwen/Qwen3.5-9B` en **BF16 natif** (SDPA FlashAttention H100, zéro erreur de quantification)
+  - LoRA `rank=64, alpha=128` sur toutes les projections attention + MLP du LLM (vision gelée)
+  - **ModalityBucketBatchSampler** : regroupe proprement les micro-batchs `texte seul` et `image+texte`
+    pour permettre `batch_size=4..8` sans aucun crash de processeur VLM et avec padding minimal
+  - Masquage exact de la loss sur les tokens assistant uniquement (`train_on_completions`) avec
+    `enable_thinking=False` (100 % aligné sur notre `decodeur_contraint.py` MLX)
+  - Sauvegardes atomiques `checkpoints/latest` et `checkpoints/best_val` (adapter PEFT ~650 Mo)
+    + journal `progress.jsonl` compatible avec nos outils de suivi.
+
+Usage (sur VM Colab H100) :
+    python -u train_colab_h100.py \\
+      --data-dir /content/phase3_vlm/stage1 \\
+      --img-root /content/phase3_vlm \\
+      --out-dir /content/runs/p4_stage1_h100 \\
+      --epochs 1.5 --batch-size 4 --grad-accum 4 --max-seq-length 1536 \\
+      --lr 1e-4 --lora-rank 64
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+import torch
+from PIL import Image
+from torch.utils.data import Dataset, Sampler
+
+
+class BrickNetVLMDataset(Dataset):
+    """Dataset hybride texte-seul / image+texte pour Qwen3.5-9B VLM."""
+
+    def __init__(self, jsonl_path: Path, img_root: Path):
+        self.img_root = img_root
+        self.rows: list[dict[str, Any]] = []
+        self.has_image: list[bool] = []
+        with jsonl_path.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                r = json.loads(line)
+                imgs = r.get("images") or []
+                self.rows.append(r)
+                self.has_image.append(len(imgs) > 0)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, idx: int) -> dict[str, Any]:
+        r = self.rows[idx]
+        msgs = r["messages"]
+        imgs = r.get("images") or []
+        pil_imgs = []
+        for rel in imgs:
+            p = self.img_root / rel
+            pil_imgs.append(Image.open(p).convert("RGB"))
+        return {
+            "user": msgs[0]["content"],
+            "assistant": msgs[1]["content"],
+            "images": pil_imgs,
+        }
+
+
+class ModalityBucketBatchSampler(Sampler[list[int]]):
+    """Regroupe les micro-batchs par modalité (texte seul vs image+texte) tout en mélangeant l'ordre."""
+
+    def __init__(self, has_image: list[bool], batch_size: int, seed: int = 42):
+        self.txt_ids = [i for i, h in enumerate(has_image) if not h]
+        self.img_ids = [i for i, h in enumerate(has_image) if h]
+        self.batch_size = batch_size
+        self.seed = seed
+        self.epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __iter__(self):
+        rng = random.Random(self.seed + self.epoch * 1009)
+        t_ids = list(self.txt_ids)
+        i_ids = list(self.img_ids)
+        rng.shuffle(t_ids)
+        rng.shuffle(i_ids)
+        batches: list[list[int]] = []
+        for pool in (t_ids, i_ids):
+            for k in range(0, len(pool), self.batch_size):
+                chunk = pool[k : k + self.batch_size]
+                if chunk:
+                    batches.append(chunk)
+        rng.shuffle(batches)
+        yield from batches
+
+    def __len__(self) -> int:
+        return math.ceil(len(self.txt_ids) / self.batch_size) + math.ceil(len(self.img_ids) / self.batch_size)
+
+
+def make_collate_fn(processor: Any, max_seq_length: int):
+    pad_id = processor.tokenizer.pad_token_id
+    if pad_id is None:
+        pad_id = processor.tokenizer.eos_token_id
+
+    def _build_messages(user_txt: str, asst_txt: str | None, n_imgs: int) -> list[dict]:
+        if n_imgs > 0:
+            user_content: Any = [{"type": "image"} for _ in range(n_imgs)] + [{"type": "text", "text": user_txt}]
+        else:
+            user_content = user_txt
+        msgs = [{"role": "user", "content": user_content}]
+        if asst_txt is not None:
+            msgs.append({"role": "assistant", "content": asst_txt})
+        return msgs
+
+    def collate(batch: list[dict[str, Any]]) -> dict[str, Any]:
+        has_img = any(len(b["images"]) > 0 for b in batch)
+        full_texts: list[str] = []
+        prompt_texts: list[str] = []
+        flat_images: list[Image.Image] = []
+
+        for b in batch:
+            n_im = len(b["images"])
+            full_msgs = _build_messages(b["user"], b["assistant"], n_im)
+            prompt_msgs = _build_messages(b["user"], None, n_im)
+            full_texts.append(
+                processor.apply_chat_template(full_msgs, tokenize=False, add_generation_prompt=False, enable_thinking=False)
+            )
+            prompt_texts.append(
+                processor.apply_chat_template(prompt_msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+            )
+            if has_img:
+                flat_images.extend(b["images"])
+
+        if has_img:
+            enc = processor(
+                text=full_texts,
+                images=flat_images,
+                padding=True,
+                truncation=True,
+                max_length=max_seq_length,
+                return_tensors="pt",
+            )
+            p_enc = processor(
+                text=prompt_texts,
+                images=flat_images,
+                padding=True,
+                truncation=True,
+                max_length=max_seq_length,
+                return_tensors="pt",
+            )
+        else:
+            enc = processor(
+                text=full_texts,
+                padding=True,
+                truncation=True,
+                max_length=max_seq_length,
+                return_tensors="pt",
+            )
+            p_enc = processor(
+                text=prompt_texts,
+                padding=True,
+                truncation=True,
+                max_length=max_seq_length,
+                return_tensors="pt",
+            )
+
+        input_ids = enc["input_ids"]
+        attn_mask = enc["attention_mask"]
+        labels = input_ids.clone()
+        labels[attn_mask == 0] = -100
+
+        # Masque exactement les tokens du prompt (loss 100 % sur la complétion BrickNet)
+        # Compatible padding gauche ou droite : on compte le nombre de tokens non-pad du prompt
+        p_lens = p_enc["attention_mask"].sum(dim=1).tolist()
+        for row_i, plen in enumerate(p_lens):
+            non_pad_pos = torch.nonzero(attn_mask[row_i] == 1, as_tuple=False).squeeze(-1)
+            mask_cnt = min(int(plen), int(non_pad_pos.numel()))
+            if mask_cnt > 0:
+                labels[row_i, non_pad_pos[:mask_cnt]] = -100
+
+        enc["labels"] = labels
+        return enc
+
+    return collate
+
+
+@torch.no_grad()
+def evaluate_val(model: Any, val_loader: Any, device: torch.device, max_batches: int = 40) -> dict[str, float]:
+    model.eval()
+    tot_loss = 0.0
+    tot_correct = 0
+    tot_tokens = 0
+    n_b = 0
+    for b_idx, batch in enumerate(val_loader):
+        if b_idx >= max_batches:
+            break
+        batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            out = model(**batch)
+            logits = out.logits
+            labels = batch["labels"]
+            shift_logits = logits[:, :-1, :]
+            shift_labels = labels[:, 1:]
+            mask = shift_labels != -100
+            n_tok = int(mask.sum().item())
+            if n_tok > 0:
+                preds = shift_logits.argmax(dim=-1)
+                tot_correct += int(((preds == shift_labels) & mask).sum().item())
+                tot_tokens += n_tok
+                tot_loss += float(out.loss.item()) * n_tok
+                n_b += 1
+    model.train()
+    if tot_tokens == 0:
+        return {"val_loss": 99.0, "val_acc": 0.0}
+    return {
+        "val_loss": round(tot_loss / tot_tokens, 4),
+        "val_acc": round(tot_correct / tot_tokens, 4),
+    }
+
+
+def _save_adapter(model: Any, processor: Any, dst_dir: Path) -> None:
+    tmp_dir = dst_dir.parent / f".{dst_dir.name}.tmp"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(tmp_dir)
+    processor.save_pretrained(tmp_dir)
+    if dst_dir.exists():
+        shutil.rmtree(dst_dir)
+    os.replace(tmp_dir, dst_dir)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="SFT BF16 LoRA r64 Qwen3.5-9B sur H100 80 Go (#29)")
+    ap.add_argument("--model", default="Qwen/Qwen3.5-9B")
+    ap.add_argument("--data-dir", type=Path, required=True)
+    ap.add_argument("--img-root", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--init-adapter", type=Path, default=None, help="Adapter PEFT de départ (ex. Stage 1 -> Stage 2)")
+    ap.add_argument("--lora-rank", type=int, default=64)
+    ap.add_argument("--lora-alpha", type=int, default=128)
+    ap.add_argument("--batch-size", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=4)
+    ap.add_argument("--epochs", type=float, default=1.45)
+    ap.add_argument("--max-opt-steps", type=int, default=0, help="Si >0, plafonne le nombre de pas d'optimiseur (ex. smoke test)")
+    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--min-lr", type=float, default=5e-6)
+    ap.add_argument("--warmup-ratio", type=float, default=0.04)
+    ap.add_argument("--max-seq-length", type=int, default=1536)
+    ap.add_argument("--eval-every", type=int, default=250)
+    ap.add_argument("--report-every", type=int, default=10)
+    ap.add_argument("--grad-checkpoint", action="store_true", default=False)
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    torch.manual_seed(args.seed)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+
+    from peft import LoraConfig, PeftModel, get_peft_model
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+    from torch.utils.data import DataLoader
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_dir = args.out_dir / "checkpoints"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    prog_file = args.out_dir / "progress.jsonl"
+
+    device = torch.device("cuda")
+    gpu_name = torch.cuda.get_device_name(0)
+    gpu_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    print(f"🚀 GPU: {gpu_name} ({gpu_gb:.1f} Go VRAM) | PyTorch {torch.__version__}", flush=True)
+
+    t0_load = time.perf_counter()
+    processor = AutoProcessor.from_pretrained(args.model)
+    if processor.tokenizer.pad_token_id is None:
+        processor.tokenizer.pad_token = processor.tokenizer.eos_token
+    processor.tokenizer.padding_side = "right"
+
+    model = AutoModelForImageTextToText.from_pretrained(
+        args.model,
+        dtype=torch.bfloat16,
+        attn_implementation="sdpa",
+        device_map="cuda",
+    )
+    model.config.use_cache = False
+    if args.grad_checkpoint:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+
+    # Gèle l'encodeur vision (cohérent avec MLX-VLM) et applique LoRA r64 sur le backbone texte
+    for name, p in model.named_parameters():
+        p.requires_grad = False
+
+    if args.init_adapter and (args.init_adapter / "adapter_config.json").exists():
+        print(f"♻️ Chargement de l'adapter initial : {args.init_adapter}", flush=True)
+        model = PeftModel.from_pretrained(model, str(args.init_adapter), is_trainable=True)
+    else:
+        lora_cfg = LoraConfig(
+            r=args.lora_rank,
+            lora_alpha=args.lora_alpha,
+            lora_dropout=0.0,
+            bias="none",
+            task_type="CAUSAL_LM",
+            target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        )
+        model = get_peft_model(model, lora_cfg)
+
+    model.print_trainable_parameters()
+    print(f"✅ Modèle prêt en {time.perf_counter() - t0_load:.1f} s", flush=True)
+
+    train_ds = BrickNetVLMDataset(args.data_dir / "train.jsonl", args.img_root)
+    val_ds = BrickNetVLMDataset(args.data_dir / "valid.jsonl", args.img_root)
+    print(f"📦 Dataset : train={len(train_ds)} ({sum(train_ds.has_image)} img) | valid={len(val_ds)}", flush=True)
+
+    collate = make_collate_fn(processor, args.max_seq_length)
+    tr_sampler = ModalityBucketBatchSampler(train_ds.has_image, args.batch_size, seed=args.seed)
+    va_sampler = ModalityBucketBatchSampler(val_ds.has_image, min(args.batch_size, 4), seed=args.seed)
+
+    train_loader = DataLoader(train_ds, batch_sampler=tr_sampler, collate_fn=collate, num_workers=4, pin_memory=True)
+    val_loader = DataLoader(val_ds, batch_sampler=va_sampler, collate_fn=collate, num_workers=2, pin_memory=True)
+
+    micro_per_epoch = len(tr_sampler)
+    total_micro = int(round(micro_per_epoch * args.epochs))
+    total_opt_steps = max(1, total_micro // args.grad_accum)
+    if args.max_opt_steps > 0:
+        total_opt_steps = min(total_opt_steps, args.max_opt_steps)
+    warmup_steps = max(5, int(round(total_opt_steps * args.warmup_ratio)))
+
+    print(
+        f"⚙️ Plan : eff_batch={args.batch_size * args.grad_accum} | total_opt_steps={total_opt_steps} "
+        f"| warmup={warmup_steps} | lr={args.lr} -> {args.min_lr} | seq={args.max_seq_length} | gc={args.grad_checkpoint}",
+        flush=True,
+    )
+
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+
+    def lr_for_step(step: int) -> float:
+        if step < warmup_steps:
+            return args.lr * (step + 1) / max(warmup_steps, 1)
+        prog = min(1.0, (step - warmup_steps) / max(1, total_opt_steps - warmup_steps))
+        return args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * prog))
+
+    model.train()
+    optimizer.zero_grad(set_to_none=True)
+
+    opt_step = 0
+    micro_in_accum = 0
+    accum_loss = 0.0
+    accum_tok = 0
+    accum_corr = 0
+    best_val_loss = float("inf")
+    t_start = time.perf_counter()
+    t_win = t_start
+    win_tok = 0
+    win_proc_tok = 0
+    epoch = 0
+
+    while opt_step < total_opt_steps:
+        tr_sampler.set_epoch(epoch)
+        epoch += 1
+        for batch in train_loader:
+            if opt_step >= total_opt_steps:
+                break
+            batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
+            n_proc = int(batch["attention_mask"].sum().item())
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                out = model(**batch)
+                loss = out.loss
+                if torch.isnan(loss) or torch.isinf(loss):
+                    print(f"⚠️ NaN/Inf détecté à opt_step={opt_step}, batch ignoré.", flush=True)
+                    optimizer.zero_grad(set_to_none=True)
+                    micro_in_accum = 0
+                    continue
+                (loss / args.grad_accum).backward()
+
+            with torch.no_grad():
+                shift_logits = out.logits[:, :-1, :]
+                shift_labels = batch["labels"][:, 1:]
+                mask = shift_labels != -100
+                n_tok = int(mask.sum().item())
+                if n_tok > 0:
+                    accum_corr += int(((shift_logits.argmax(dim=-1) == shift_labels) & mask).sum().item())
+                    accum_tok += n_tok
+                    accum_loss += float(loss.item()) * n_tok
+            win_tok += n_tok
+            win_proc_tok += n_proc
+            micro_in_accum += 1
+
+            if micro_in_accum == args.grad_accum:
+                cur_lr = lr_for_step(opt_step)
+                for pg in optimizer.param_groups:
+                    pg["lr"] = cur_lr
+                torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
+                optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                opt_step += 1
+                micro_in_accum = 0
+
+                if opt_step % args.report_every == 0 or opt_step == 1 or opt_step == total_opt_steps:
+                    now = time.perf_counter()
+                    dt = max(now - t_win, 1e-6)
+                    tps = win_proc_tok / dt
+                    el = now - t_start
+                    eta_s = (el / opt_step) * (total_opt_steps - opt_step)
+                    tr_loss = accum_loss / max(accum_tok, 1)
+                    tr_acc = accum_corr / max(accum_tok, 1)
+                    peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
+                    ev = {
+                        "event": "train",
+                        "time": time.time(),
+                        "iteration": opt_step,
+                        "target_iters": total_opt_steps,
+                        "train_loss": round(tr_loss, 4),
+                        "train_token_accuracy": round(tr_acc, 4),
+                        "processed_tokens_per_second": round(tps, 1),
+                        "learning_rate": cur_lr,
+                        "peak_memory": round(peak_gb, 2),
+                        "elapsed_time": round(el, 1),
+                        "remaining_time": round(eta_s, 1),
+                    }
+                    with prog_file.open("a", encoding="utf-8") as pf:
+                        pf.write(json.dumps(ev) + "\n")
+                    print(
+                        f"step {opt_step:5d}/{total_opt_steps} ({100*opt_step/total_opt_steps:5.1f}%) | "
+                        f"loss={tr_loss:.4f} acc={tr_acc*100:5.1f}% | {tps:6.0f} tok/s | "
+                        f"lr={cur_lr:.2e} | VRAM={peak_gb:.1f}/{gpu_gb:.0f}Go | ETA={eta_s/60:.1f}m",
+                        flush=True,
+                    )
+                    t_win = now
+                    win_tok = 0
+                    win_proc_tok = 0
+                    accum_loss = 0.0
+                    accum_tok = 0
+                    accum_corr = 0
+
+                if opt_step % args.eval_every == 0 or opt_step == total_opt_steps:
+                    val_res = evaluate_val(model, val_loader, device)
+                    v_ev = {"event": "validation", "time": time.time(), "iteration": opt_step, **val_res}
+                    with prog_file.open("a", encoding="utf-8") as pf:
+                        pf.write(json.dumps(v_ev) + "\n")
+                    print(
+                        f"  🧪 VAL @ step {opt_step:5d} | val_loss={val_res['val_loss']:.4f} | val_acc={val_res['val_acc']*100:.2f}%",
+                        flush=True,
+                    )
+                    _save_adapter(model, processor, ckpt_dir / "latest")
+                    if val_res["val_loss"] < best_val_loss:
+                        best_val_loss = val_res["val_loss"]
+                        _save_adapter(model, processor, ckpt_dir / "best_val")
+                        print(f"  🏆 Nouveau best_val sauvegardé ({best_val_loss:.4f}) !", flush=True)
+
+    print(f"\n✅ ENTRAÎNEMENT H100 TERMINÉ ! best_val_loss={best_val_loss:.4f} | durée={(time.perf_counter()-t_start)/60:.1f} min", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
