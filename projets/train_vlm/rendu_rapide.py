@@ -201,7 +201,10 @@ class FastBrickRenderer:
         self.catalog = bn_data.load_catalog()
         self.cache_limit = cache_limit
 
-        self.ctx = moderngl.create_standalone_context()
+        try:
+            self.ctx = moderngl.create_standalone_context()
+        except Exception:
+            self.ctx = moderngl.create_standalone_context(backend="egl")
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.prog = self.ctx.program(vertex_shader=_VERT_SHADER, fragment_shader=_FRAG_SHADER)
 

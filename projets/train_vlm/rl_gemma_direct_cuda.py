@@ -119,8 +119,9 @@ class HeadlessBrickRenderer:
             r = FastBrickRenderer(size=size)
             r.__enter__()
             self._mgl = r
+            print("🎨 ModernGL GPU actif (vrais maillages LEGO 3D .glb).", flush=True)
         except Exception as exc:
-            print(f"ℹ️ ModernGL EGL indisponible ({exc}) -> repli rendu CPU z-buffer activé.", flush=True)
+            print(f"⚠️ ModernGL EGL indisponible ({exc}) -> repli rendu CPU z-buffer activé.", flush=True)
 
     def __enter__(self):
         return self
@@ -431,6 +432,31 @@ def generate_round_candidates_cuda(
 # 6. Étape B : Juge officiel BrickBench (google/gemma-4-31B-it) sur A100 80 Go
 # ---------------------------------------------------------------------------
 
+def resolve_bidirectional_verdict(
+    d1: str | None,
+    d2: str | None,
+    a1: str | None,
+    a2: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Résout les 4 verdicts bidirectionnels (`'A'`/`'B'` issus de `_parse_winner`) sans biais de position.
+
+    - `d1`/`a1` correspondent à l'ordre `(A, B)` : `'A'` -> `a`, `'B'` -> `b`.
+    - `d2`/`a2` correspondent à l'ordre inversé `(B, A)` : `'B'` -> `a`, `'A'` -> `b`.
+    Retourne `(winner, design_win, align_win)` parmi `'a'`, `'b'` ou `None`.
+    """
+    d_win = "a" if (d1 == "A" and d2 == "B") else ("b" if (d1 == "B" and d2 == "A") else None)
+    a_win = "a" if (a1 == "A" and a2 == "B") else ("b" if (a1 == "B" and a2 == "A") else None)
+
+    winner = None
+    if d_win and a_win and d_win == a_win:
+        winner = d_win
+    elif d_win and a_win is None:
+        winner = d_win
+    elif a_win and d_win is None:
+        winner = a_win
+    return winner, d_win, a_win
+
+
 def judge_round_gemma_cuda(
     duel_queue: list[dict],
     out_pairs_jsonl: Path,
@@ -459,53 +485,60 @@ def judge_round_gemma_cuda(
     model.eval()
     print(f"  ⚖️ Juge {judge_model_id} chargé en {time.perf_counter()-t0:.1f}s (4bit={judge_4bit})", flush=True)
 
-    def _split_mosaic(path_str: str) -> list[Image.Image]:
-        im = Image.open(path_str).convert("RGB")
-        w, h = im.size
-        n = max(1, w // h)
-        return [im.crop((i * h, 0, (i + 1) * h, h)) for i in range(n)]
+    unparsed = 0
 
-    def _ask(imgs_1: list[Image.Image], imgs_2: list[Image.Image], prompt_txt: str) -> int | None:
-        all_imgs = imgs_1 + imgs_2
-        content = [{"type": "image", "image": im} for im in all_imgs]
-        content.append({"type": "text", "text": PREFACE + "\n\n" + prompt_txt})
+    def _ask(mos_1: Image.Image, mos_2: Image.Image, prompt_txt: str) -> str | None:
+        nonlocal unparsed
+        # Format 100 % identique à relais_gemma.py / BrickBench officiel : 2 mosaïques + PREFACE
+        content = [
+            {"type": "image", "image": mos_1},
+            {"type": "image", "image": mos_2},
+            {"type": "text", "text": PREFACE + prompt_txt},
+        ]
         msgs = [{"role": "user", "content": content}]
-        enc = processor.apply_chat_template(
-            msgs, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt"
-        ).to("cuda")
+        try:
+            enc = processor.apply_chat_template(
+                msgs,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+                enable_thinking=False,
+            ).to("cuda")
+        except TypeError:
+            enc = processor.apply_chat_template(
+                msgs,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+            ).to("cuda")
         plen = enc["input_ids"].size(1)
         with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
             out_ids = model.generate(**enc, max_new_tokens=16, do_sample=False)
         txt = processor.tokenizer.decode(out_ids[0, plen:], skip_special_tokens=True)
-        return _parse_winner(txt)
+        verdict = _parse_winner(txt)
+        if verdict is None:
+            unparsed += 1
+        return verdict
 
     exported: list[dict] = []
     n_duels = 0
     for idx, item in enumerate(duel_queue):
-        imgs_a = _split_mosaic(item["a"]["mosaic_path"])
-        imgs_b = _split_mosaic(item["b"]["mosaic_path"])
-        v = len(imgs_a)
+        mos_a = Image.open(item["a"]["mosaic_path"]).convert("RGB")
+        mos_b = Image.open(item["b"]["mosaic_path"]).convert("RGB")
+        v = max(1, mos_a.width // max(mos_a.height, 1))
         p_design = DESIGN_PROMPT.format(views=v)
         p_align = ALIGN_PROMPT.format(views=v, prompt=item["prompt"])
 
         # 4 appels bidirectionnels (DESIGN A/B, DESIGN B/A, ALIGN A/B, ALIGN B/A)
-        d1 = _ask(imgs_a, imgs_b, p_design)
-        d2 = _ask(imgs_b, imgs_a, p_design)
-        a1 = _ask(imgs_a, imgs_b, p_align)
-        a2 = _ask(imgs_b, imgs_a, p_align)
+        d1 = _ask(mos_a, mos_b, p_design)
+        d2 = _ask(mos_b, mos_a, p_design)
+        a1 = _ask(mos_a, mos_b, p_align)
+        a2 = _ask(mos_b, mos_a, p_align)
         n_duels += 4
 
-        # Unanimité directionnelle sur chaque axe (0 biais de position)
-        d_win = "a" if (d1 == 1 and d2 == 2) else ("b" if (d1 == 2 and d2 == 1) else None)
-        a_win = "a" if (a1 == 1 and a2 == 2) else ("b" if (a1 == 2 and a2 == 1) else None)
-
-        winner = None
-        if d_win and a_win and d_win == a_win:
-            winner = d_win
-        elif d_win and a_win is None:
-            winner = d_win
-        elif a_win and d_win is None:
-            winner = a_win
+        winner, d_win, a_win = resolve_bidirectional_verdict(d1, d2, a1, a2)
 
         if winner is not None:
             loser = "b" if winner == "a" else "a"
@@ -522,7 +555,8 @@ def judge_round_gemma_cuda(
 
         if (idx + 1) % 8 == 0 or (idx + 1) == len(duel_queue):
             print(
-                f"  [GEMMA 4 31B] {idx+1:3d}/{len(duel_queue)} paires | retenues={len(exported)} | {time.perf_counter()-t0:.0f}s",
+                f"  [GEMMA 4 31B] {idx+1:3d}/{len(duel_queue)} paires | retenues={len(exported)} "
+                f"| unparsed={unparsed} | {time.perf_counter()-t0:.0f}s",
                 flush=True,
             )
 
@@ -534,7 +568,7 @@ def judge_round_gemma_cuda(
     del model, processor
     gc.collect()
     torch.cuda.empty_cache()
-    return {"duels": n_duels, "pairs_in": len(duel_queue), "pairs_exported": len(exported)}
+    return {"duels": n_duels, "pairs_in": len(duel_queue), "pairs_exported": len(exported), "unparsed": unparsed}
 
 
 # ---------------------------------------------------------------------------

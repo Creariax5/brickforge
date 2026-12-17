@@ -5,9 +5,11 @@ from __future__ import annotations
 import bricknet
 import torch
 
+from projets.train_vlm.relais_gemma import _parse_winner
 from projets.train_vlm.rl_gemma_direct_cuda import (
     HeadlessBrickRenderer,
     compute_orpo_loss,
+    resolve_bidirectional_verdict,
     sanitize_and_validate_path,
 )
 
@@ -67,8 +69,28 @@ def test_cpu_fallback_renderer_4views() -> None:
     print("  [PASS] test_cpu_fallback_renderer_4views (4× 256×256 OK)")
 
 
+def test_bidirectional_verdict_resolution() -> None:
+    # _parse_winner renvoie 'A' pour '1' et 'B' pour '2'
+    assert _parse_winner("1") == "A"
+    assert _parse_winner("2") == "B"
+
+    # Unanimité en faveur de A : (A,B)->'A' et (B,A)->'B'
+    assert resolve_bidirectional_verdict("A", "B", "A", "B") == ("a", "a", "a")
+    # Unanimité en faveur de B : (A,B)->'B' et (B,A)->'A'
+    assert resolve_bidirectional_verdict("B", "A", "B", "A") == ("b", "b", "b")
+    # Un seul axe unanime (l'autre biaisé ou incertain) -> retenu
+    assert resolve_bidirectional_verdict("A", "B", "A", "A") == ("a", "a", None)
+    assert resolve_bidirectional_verdict(None, None, "B", "A") == ("b", None, "b")
+    # Biais de position pur (toujours premier choix) -> rejeté
+    assert resolve_bidirectional_verdict("A", "A", "A", "A") == (None, None, None)
+    # Conflit DESIGN vs ALIGN -> rejeté
+    assert resolve_bidirectional_verdict("A", "B", "B", "A") == (None, "a", "b")
+    print("  [PASS] test_bidirectional_verdict_resolution")
+
+
 if __name__ == "__main__":
     test_orpo_loss_math_and_gradients()
     test_sanitize_blocks_yaw_pole_and_keeps_valid()
     test_cpu_fallback_renderer_4views()
-    print("✅ ALL 3 RL CUDA TESTS PASSED!")
+    test_bidirectional_verdict_resolution()
+    print("✅ ALL 4 RL CUDA TESTS PASSED!")
