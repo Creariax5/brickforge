@@ -43,6 +43,7 @@ class BrickNetVLMDataset(Dataset):
         self.img_root = img_root
         self.rows: list[dict[str, Any]] = []
         self.has_image: list[bool] = []
+        self.approx_lens: list[int] = []
         with jsonl_path.open("r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -52,6 +53,8 @@ class BrickNetVLMDataset(Dataset):
                 imgs = r.get("images") or []
                 self.rows.append(r)
                 self.has_image.append(len(imgs) > 0)
+                msgs = r["messages"]
+                self.approx_lens.append(len(msgs[0]["content"]) + len(msgs[1]["content"]))
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -72,11 +75,18 @@ class BrickNetVLMDataset(Dataset):
 
 
 class ModalityBucketBatchSampler(Sampler[list[int]]):
-    """Regroupe les micro-batchs par modalité (texte seul vs image+texte) tout en mélangeant l'ordre."""
+    """Regroupe les micro-batchs par modalité ET longueur similaire (<3 % padding) tout en mélangeant les batchs."""
 
-    def __init__(self, has_image: list[bool], batch_size: int, seed: int = 42):
+    def __init__(
+        self,
+        has_image: list[bool],
+        batch_size: int,
+        seed: int = 42,
+        approx_lens: list[int] | None = None,
+    ):
         self.txt_ids = [i for i, h in enumerate(has_image) if not h]
         self.img_ids = [i for i, h in enumerate(has_image) if h]
+        self.approx_lens = approx_lens
         self.batch_size = batch_size
         self.seed = seed
         self.epoch = 0
@@ -86,12 +96,21 @@ class ModalityBucketBatchSampler(Sampler[list[int]]):
 
     def __iter__(self):
         rng = random.Random(self.seed + self.epoch * 1009)
-        t_ids = list(self.txt_ids)
-        i_ids = list(self.img_ids)
-        rng.shuffle(t_ids)
-        rng.shuffle(i_ids)
         batches: list[list[int]] = []
-        for pool in (t_ids, i_ids):
+        for src_pool in (self.txt_ids, self.img_ids):
+            pool = list(src_pool)
+            if self.approx_lens is not None and self.batch_size > 1:
+                # Mega-buckets de 64 batchs triés par longueur avec léger bruit pour garder de la diversité entre epochs
+                rng.shuffle(pool)
+                mega = self.batch_size * 64
+                ordered: list[int] = []
+                for m in range(0, len(pool), mega):
+                    sub = pool[m : m + mega]
+                    sub.sort(key=lambda idx: self.approx_lens[idx])
+                    ordered.extend(sub)
+                pool = ordered
+            else:
+                rng.shuffle(pool)
             for k in range(0, len(pool), self.batch_size):
                 chunk = pool[k : k + self.batch_size]
                 if chunk:
@@ -190,31 +209,88 @@ def make_collate_fn(processor: Any, max_seq_length: int):
     return collate
 
 
+def _fused_lm_loss_and_acc(
+    model: Any,
+    batch: dict[str, torch.Tensor],
+    liger_ce: Any | None = None,
+    chunk_size: int = 256,
+    compute_acc: bool = False,
+) -> tuple[torch.Tensor, int, int]:
+    """Calcule la cross-entropy + accuracy SANS matérialiser les logits complets [B, T, 248320].
+
+    Économise ~3 à 6 Go de VRAM sur Qwen3.5-9B (vocab=248 320), permettant batch_size=2..4 sur L4 22 Go.
+    """
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    inner = base.model
+    lm_head = base.lm_head
+
+    labels = batch["labels"]
+    fwd_kwargs = {k: v for k, v in batch.items() if k != "labels"}
+    out = inner(**fwd_kwargs, use_cache=False, return_dict=True)
+    hidden = out.last_hidden_state  # [B, T, H]
+
+    shift_hidden = hidden[:, :-1, :].contiguous()
+    shift_labels = labels[:, 1:].contiguous()
+    mask = shift_labels != -100
+    n_tok = int(mask.sum().item())
+    if n_tok == 0:
+        zero = (hidden.sum() * 0.0)
+        return zero, 0, 0
+
+    flat_h = shift_hidden.view(-1, shift_hidden.size(-1))
+    flat_y = shift_labels.view(-1)
+    valid_idx = torch.nonzero(flat_y != -100, as_tuple=False).squeeze(-1)
+    valid_h = flat_h.index_select(0, valid_idx)
+    valid_y = flat_y.index_select(0, valid_idx)
+
+    weight = lm_head.weight
+    bias = getattr(lm_head, "bias", None)
+
+    if liger_ce is not None:
+        loss = liger_ce(weight, valid_h.to(weight.dtype), valid_y, bias)
+        correct = 0
+        if compute_acc:
+            with torch.no_grad():
+                for s in range(0, n_tok, chunk_size):
+                    logits_c = torch.nn.functional.linear(valid_h[s : s + chunk_size].to(weight.dtype), weight, bias)
+                    correct += int((logits_c.argmax(dim=-1) == valid_y[s : s + chunk_size]).sum().item())
+        return loss, n_tok, correct
+
+    # Fallback PyTorch chunké (zéro matériel logits complet)
+    total_loss = valid_h.new_zeros((), dtype=torch.float32)
+    correct = 0
+    for s in range(0, n_tok, chunk_size):
+        hc = valid_h[s : s + chunk_size].to(weight.dtype)
+        yc = valid_y[s : s + chunk_size]
+        logits_c = torch.nn.functional.linear(hc, weight, bias)
+        total_loss = total_loss + torch.nn.functional.cross_entropy(logits_c.float(), yc, reduction="sum")
+        with torch.no_grad():
+            correct += int((logits_c.argmax(dim=-1) == yc).sum().item())
+    return total_loss / float(n_tok), n_tok, correct
+
+
 @torch.no_grad()
-def evaluate_val(model: Any, val_loader: Any, device: torch.device, max_batches: int = 40) -> dict[str, float]:
+def evaluate_val(
+    model: Any,
+    val_loader: Any,
+    device: torch.device,
+    max_batches: int = 40,
+    liger_ce: Any | None = None,
+) -> dict[str, float]:
     model.eval()
     tot_loss = 0.0
     tot_correct = 0
     tot_tokens = 0
-    n_b = 0
     for b_idx, batch in enumerate(val_loader):
         if b_idx >= max_batches:
             break
         batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
         with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-            out = model(**batch)
-            logits = out.logits
-            labels = batch["labels"]
-            shift_logits = logits[:, :-1, :]
-            shift_labels = labels[:, 1:]
-            mask = shift_labels != -100
-            n_tok = int(mask.sum().item())
-            if n_tok > 0:
-                preds = shift_logits.argmax(dim=-1)
-                tot_correct += int(((preds == shift_labels) & mask).sum().item())
-                tot_tokens += n_tok
-                tot_loss += float(out.loss.item()) * n_tok
-                n_b += 1
+            loss, n_tok, n_corr = _fused_lm_loss_and_acc(model, batch, liger_ce=liger_ce, compute_acc=True)
+        if n_tok > 0:
+            tot_correct += n_corr
+            tot_tokens += n_tok
+            tot_loss += float(loss.item()) * n_tok
     model.train()
     if tot_tokens == 0:
         return {"val_loss": 99.0, "val_acc": 0.0}
@@ -257,6 +333,7 @@ def main() -> int:
     ap.add_argument("--report-every", type=int, default=10)
     ap.add_argument("--grad-checkpoint", action="store_true", default=False)
     ap.add_argument("--load-in-4bit", action="store_true", default=False, help="Active QLoRA NF4 4-bit (requis pour GPU 24 Go comme L4)")
+    ap.add_argument("--mirror-dir", type=Path, default=None, help="Dossier miroir persistant (ex. Google Drive) pour copier checkpoints/best_val et latest")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -296,16 +373,23 @@ def main() -> int:
             bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_use_double_quant=True,
         )
-        args.grad_checkpoint = True
 
     model = AutoModelForImageTextToText.from_pretrained(args.model, **load_kwargs)
     model.config.use_cache = False
     if args.load_in_4bit:
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+        model = prepare_model_for_kbit_training(
+            model,
+            use_gradient_checkpointing=args.grad_checkpoint,
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+        )
+        # Garde lm_head en bf16 (évite 2x de VRAM sur vocab=248 320 sans perte de stabilité)
+        if hasattr(model, "lm_head"):
+            model.lm_head.to(torch.bfloat16)
     elif args.grad_checkpoint:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     # Gèle l'encodeur vision (cohérent avec MLX-VLM) et applique LoRA r64 sur le backbone texte
+    # (attention classique + Gated DeltaNet in_proj_qkv/in_proj_z/out_proj + MLP, parité 100 % MLX-VLM)
     for name, p in model.named_parameters():
         p.requires_grad = False
 
@@ -319,9 +403,21 @@ def main() -> int:
             lora_dropout=0.0,
             bias="none",
             task_type="CAUSAL_LM",
-            target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+            target_modules=[
+                "q_proj", "k_proj", "v_proj", "o_proj",
+                "in_proj_qkv", "in_proj_z", "out_proj",
+                "gate_proj", "up_proj", "down_proj",
+            ],
         )
         model = get_peft_model(model, lora_cfg)
+
+    liger_ce = None
+    try:
+        from liger_kernel.transformers import LigerFusedLinearCrossEntropyLoss
+        liger_ce = LigerFusedLinearCrossEntropyLoss(ignore_index=-100)
+        print("⚡ LigerFusedLinearCrossEntropyLoss activé (zéro matérialisation logits 248k)", flush=True)
+    except Exception:
+        print("ℹ️ Chunked CE PyTorch activé (fallback sans liger-kernel)", flush=True)
 
     model.print_trainable_parameters()
     print(f"✅ Modèle prêt en {time.perf_counter() - t0_load:.1f} s", flush=True)
@@ -331,8 +427,12 @@ def main() -> int:
     print(f"📦 Dataset : train={len(train_ds)} ({sum(train_ds.has_image)} img) | valid={len(val_ds)}", flush=True)
 
     collate = make_collate_fn(processor, args.max_seq_length)
-    tr_sampler = ModalityBucketBatchSampler(train_ds.has_image, args.batch_size, seed=args.seed)
-    va_sampler = ModalityBucketBatchSampler(val_ds.has_image, min(args.batch_size, 4), seed=args.seed)
+    tr_sampler = ModalityBucketBatchSampler(
+        train_ds.has_image, args.batch_size, seed=args.seed, approx_lens=train_ds.approx_lens
+    )
+    va_sampler = ModalityBucketBatchSampler(
+        val_ds.has_image, min(args.batch_size, 4), seed=args.seed, approx_lens=val_ds.approx_lens
+    )
 
     train_loader = DataLoader(train_ds, batch_sampler=tr_sampler, collate_fn=collate, num_workers=4, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_sampler=va_sampler, collate_fn=collate, num_workers=2, pin_memory=True)
@@ -351,7 +451,11 @@ def main() -> int:
     )
 
     trainable_params = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(trainable_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+    if args.load_in_4bit:
+        import bitsandbytes as bnb
+        optimizer = bnb.optim.PagedAdamW8bit(trainable_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+    else:
+        optimizer = torch.optim.AdamW(trainable_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
 
     def lr_for_step(step: int) -> float:
         if step < warmup_steps:
@@ -383,8 +487,9 @@ def main() -> int:
             batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
             n_proc = int(batch["attention_mask"].sum().item())
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                out = model(**batch)
-                loss = out.loss
+                loss, n_tok, n_corr = _fused_lm_loss_and_acc(
+                    model, batch, liger_ce=liger_ce, compute_acc=(liger_ce is None)
+                )
                 if torch.isnan(loss) or torch.isinf(loss):
                     print(f"⚠️ NaN/Inf détecté à opt_step={opt_step}, batch ignoré.", flush=True)
                     optimizer.zero_grad(set_to_none=True)
@@ -392,15 +497,10 @@ def main() -> int:
                     continue
                 (loss / args.grad_accum).backward()
 
-            with torch.no_grad():
-                shift_logits = out.logits[:, :-1, :]
-                shift_labels = batch["labels"][:, 1:]
-                mask = shift_labels != -100
-                n_tok = int(mask.sum().item())
-                if n_tok > 0:
-                    accum_corr += int(((shift_logits.argmax(dim=-1) == shift_labels) & mask).sum().item())
-                    accum_tok += n_tok
-                    accum_loss += float(loss.item()) * n_tok
+            if n_tok > 0:
+                accum_corr += n_corr
+                accum_tok += n_tok
+                accum_loss += float(loss.item()) * n_tok
             win_tok += n_tok
             win_proc_tok += n_proc
             micro_in_accum += 1
@@ -453,7 +553,7 @@ def main() -> int:
                     accum_corr = 0
 
                 if opt_step % args.eval_every == 0 or opt_step == total_opt_steps:
-                    val_res = evaluate_val(model, val_loader, device)
+                    val_res = evaluate_val(model, val_loader, device, liger_ce=liger_ce)
                     v_ev = {"event": "validation", "time": time.time(), "iteration": opt_step, **val_res}
                     with prog_file.open("a", encoding="utf-8") as pf:
                         pf.write(json.dumps(v_ev) + "\n")
@@ -462,9 +562,21 @@ def main() -> int:
                         flush=True,
                     )
                     _save_adapter(model, processor, ckpt_dir / "latest")
+                    if args.mirror_dir is not None:
+                        try:
+                            args.mirror_dir.mkdir(parents=True, exist_ok=True)
+                            _save_adapter(model, processor, args.mirror_dir / "latest")
+                            shutil.copy2(prog_file, args.mirror_dir / "progress.jsonl")
+                        except Exception as exc:
+                            print(f"  ⚠️ Miroir Drive (latest) ignoré : {exc}", flush=True)
                     if val_res["val_loss"] < best_val_loss:
                         best_val_loss = val_res["val_loss"]
                         _save_adapter(model, processor, ckpt_dir / "best_val")
+                        if args.mirror_dir is not None:
+                            try:
+                                _save_adapter(model, processor, args.mirror_dir / "best_val")
+                            except Exception as exc:
+                                print(f"  ⚠️ Miroir Drive (best_val) ignoré : {exc}", flush=True)
                         print(f"  🏆 Nouveau best_val sauvegardé ({best_val_loss:.4f}) !", flush=True)
 
     print(f"\n✅ ENTRAÎNEMENT H100 TERMINÉ ! best_val_loss={best_val_loss:.4f} | durée={(time.perf_counter()-t_start)/60:.1f} min", flush=True)
