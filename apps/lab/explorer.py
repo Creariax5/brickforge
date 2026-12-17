@@ -327,12 +327,13 @@ def ldcolors():
         with _lock:
             if _ldcolors is None:
                 cols = {}
-                for l in LDCONFIG.read_text(errors="ignore").splitlines():
-                    m = re.match(r"0 !COLOUR (\S+)\s+CODE\s+(\d+)\s+VALUE\s+#([0-9A-Fa-f]{6})(.*)", l)
-                    if m:
-                        a = re.search(r"ALPHA\s+(\d+)", m.group(4))
-                        cols[int(m.group(2))] = {"name": m.group(1).replace("_", " "), "hex": "#" + m.group(3),
-                                                 "alpha": int(a.group(1)) / 255 if a else 1}
+                if LDCONFIG.exists():
+                    for l in LDCONFIG.read_text(errors="ignore").splitlines():
+                        m = re.match(r"0 !COLOUR (\S+)\s+CODE\s+(\d+)\s+VALUE\s+#([0-9A-Fa-f]{6})(.*)", l)
+                        if m:
+                            a = re.search(r"ALPHA\s+(\d+)", m.group(4))
+                            cols[int(m.group(2))] = {"name": m.group(1).replace("_", " "), "hex": "#" + m.group(3),
+                                                     "alpha": int(a.group(1)) / 255 if a else 1}
                 _ldcolors = cols
     return _ldcolors
 
