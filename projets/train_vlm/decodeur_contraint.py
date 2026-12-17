@@ -36,6 +36,7 @@ from bricknet.core import (
 class StepStats:
     n_parts: int = 0
     accepted_first_try: int = 0
+    first_try_collisions: int = 0
     rejected_node_syntax: int = 0
     rejected_edge_syntax: int = 0
     rejected_collision: int = 0
@@ -47,6 +48,7 @@ class StepStats:
     rollback_ms: float = 0.0
     prefill_ms: float = 0.0
     total_ms: float = 0.0
+    accepted_tokens: int = 0
     generated_tokens: int = 0
     stop_reason: str = "eos"
 
@@ -212,9 +214,10 @@ class IncrementalBrickValidator:
         return True, "ok"
 
     def try_repair_edge(self, node_line: str, edge_line: str, part: Part) -> tuple[bool, str]:
-        """Réparation légère si une arête stud/hinge valide entre en collision :
-        teste d'abord les 3 autres rotations 90° sur la même paire de connecteurs,
-        puis les connecteurs voisins libres sur la même porteuse."""
+        """Réparation physique rapide (<0,5 ms) sur l'intention #1 du modèle en cas de collision :
+        1) 3 autres rotations 90° sur la même paire de connecteurs,
+        2) connecteurs alternatifs sur la pièce enfant (ex. décaler une plate 2×4 d'1 tenon),
+        3) connecteurs voisins libres sur la même pièce porteuse."""
         t0 = time.perf_counter()
         try:
             edge = bn_tree.parse_edge(edge_line.strip(), self.parts, part.part_id, self.catalog)
@@ -227,26 +230,50 @@ class IncrementalBrickValidator:
             return False, ""
 
         tokens = edge_line.strip().split(" ")
+        if len(tokens) < 7:
+            return False, ""
+
         parent_pid = self.parts[edge.parent].part_id
         psub_name = bn_tree.StudSub(edge.parent_sub).name
         p_count = self.catalog.conn_counts[parent_pid].get((psub_name, None), 0)
+        csub_name = bn_tree.StudSub(edge.child_sub).name
+        c_count = self.catalog.conn_counts[part.part_id].get((csub_name, None), 0)
 
-        # 1. Même connecteur, autres rotations 90°
         candidates: list[str] = []
+        seen_cands: set[str] = {edge_line.strip()}
+
+        def _add(cand: str) -> None:
+            if cand not in seen_cands:
+                seen_cands.add(cand)
+                candidates.append(cand)
+
+        # 1. Même paire de connecteurs, autres rotations 90°
         for delta in (90, 180, 270):
             new_yaw = (edge.yaw + delta) % 360
-            candidates.append(" ".join(tokens[:6] + [str(new_yaw)]))
+            _add(" ".join(tokens[:6] + [str(new_yaw)]))
 
-        # 2. Connecteurs voisins sur la même porteuse (jusqu'à 12 voisins)
+        # 2. Même tenon parent, autres connecteurs sur la pièce enfant (jusqu'à 8)
+        for c_off in range(1, min(c_count, 9)):
+            for c_idx in ((edge.child_conn + c_off) % c_count, (edge.child_conn - c_off) % c_count):
+                if c_idx == edge.child_conn:
+                    continue
+                for yaw in (edge.yaw, (edge.yaw + 90) % 360, (edge.yaw + 180) % 360, (edge.yaw + 270) % 360):
+                    _add(" ".join([tokens[0], tokens[1], tokens[2], tokens[3], tokens[4], bn_tree.i2id(c_idx), str(yaw)]))
+                if len(candidates) >= 28:
+                    break
+            if len(candidates) >= 28:
+                break
+
+        # 3. Connecteurs voisins libres sur la même porteuse (jusqu'à 12 voisins)
         for offset in range(1, min(p_count, 13)):
             for cand_idx in ((edge.parent_conn + offset) % p_count, (edge.parent_conn - offset) % p_count):
                 if cand_idx == edge.parent_conn:
                     continue
                 for yaw in (edge.yaw, (edge.yaw + 90) % 360, (edge.yaw + 180) % 360, (edge.yaw + 270) % 360):
-                    candidates.append(" ".join([tokens[0], tokens[1], tokens[2], bn_tree.i2id(cand_idx), tokens[4], tokens[5], str(yaw)]))
-                if len(candidates) >= 48:
+                    _add(" ".join([tokens[0], tokens[1], tokens[2], bn_tree.i2id(cand_idx), tokens[4], tokens[5], str(yaw)]))
+                if len(candidates) >= 64:
                     break
-            if len(candidates) >= 48:
+            if len(candidates) >= 64:
                 break
 
         for cand_edge in candidates:
@@ -500,6 +527,7 @@ def generate_constrained(
                 ok, reason = validator.try_commit_root(line)
                 if ok:
                     logits = next_logits
+                    stats.accepted_tokens += len(toks)
                     if attempt == 0:
                         stats.accepted_first_try += 1
                     root_ok = True
@@ -516,18 +544,26 @@ def generate_constrained(
                 return validator.path_text, stats
 
         # Steps 1..max_parts-1: pairs of (node_line, edge_line)
+        # Budget séparé : accepted_tokens borne la taille réelle du modèle, max_total_tokens évite toute boucle infinie.
+        max_total_tokens = max(max_tokens * 3, max_tokens + 1200)
+        outer_retries = min(max_retries, 4)
+        inner_edge_retries = min(2, max_retries)
         validator_done = False
-        while validator.n_parts < max_parts and stats.generated_tokens < max_tokens:
+        while (
+            validator.n_parts < max_parts
+            and stats.accepted_tokens < max_tokens
+            and stats.generated_tokens < max_total_tokens
+        ):
             t_rb = time.perf_counter()
             step_snap = _snapshot_cache(cache)
             stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
             step_logits = logits
             accepted = False
             validator_done = False
-            last_valid_part: tuple[str, Part, str] | None = None
+            first_valid_part: tuple[str, Part, str] | None = None
 
-            for attempt in range(max_retries):
-                t_temp = max(temperature, 0.3) + 0.14 * attempt
+            for attempt in range(outer_retries):
+                t_temp = min(max(temperature, 0.3) + 0.12 * attempt, 1.15)
                 node_line, n_toks, after_node_logits, hit_eos = _generate_one_line(
                     lm, tokenizer, cache, step_logits, eos_ids, newline_ids,
                     temperature=t_temp, top_p=top_p,
@@ -547,27 +583,38 @@ def generate_constrained(
                     stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
                     continue
 
-                # Node line valid! Now generate edge line (with inner retries on edge only!)
+                # Node line valid! Now generate edge line (max 2 tries + réparation rapide sur cette pièce)
                 edge_snap = _snapshot_cache(cache)
                 edge_logits = after_node_logits
                 edge_ok = False
-                for e_att in range(min(4, max_retries)):
-                    e_temp = max(temperature, 0.3) + 0.14 * (attempt + e_att)
+                part_first_collision_edge: str | None = None
+                tried_edges: set[str] = set()
+                for e_att in range(inner_edge_retries):
+                    e_temp = min(max(temperature, 0.3) + 0.12 * (attempt + e_att), 1.15)
                     edge_line, e_toks, after_edge_logits, e_eos = _generate_one_line(
                         lm, tokenizer, cache, edge_logits, eos_ids, newline_ids,
                         temperature=e_temp, top_p=top_p,
                     )
                     stats.generated_tokens += len(e_toks)
-                    if not edge_line.strip():
+                    clean_e = edge_line.strip()
+                    if not clean_e:
                         stats.rejected_edge_syntax += 1
                         t_rb = time.perf_counter()
                         _restore_cache(cache, edge_snap)
                         stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
                         continue
 
+                    if clean_e in tried_edges:
+                        t_rb = time.perf_counter()
+                        _restore_cache(cache, edge_snap)
+                        stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
+                        continue
+                    tried_edges.add(clean_e)
+
                     ok, reason = validator.try_commit_step(node_line, edge_line, part=part)
                     if ok:
                         logits = after_edge_logits
+                        stats.accepted_tokens += len(n_toks) + len(e_toks)
                         if attempt == 0 and e_att == 0:
                             stats.accepted_first_try += 1
                         edge_ok = True
@@ -575,10 +622,20 @@ def generate_constrained(
 
                     if reason == "collision":
                         stats.rejected_collision += 1
-                        last_valid_part = (node_line, part, edge_line)
+                        if attempt == 0 and e_att == 0:
+                            stats.first_try_collisions += 1
+                        if part_first_collision_edge is None:
+                            part_first_collision_edge = clean_e
+                        if first_valid_part is None:
+                            first_valid_part = (node_line, part, clean_e)
                     elif reason == "duplicate":
                         stats.rejected_duplicate += 1
-                        last_valid_part = (node_line, part, edge_line)
+                        if attempt == 0 and e_att == 0:
+                            stats.first_try_collisions += 1
+                        if part_first_collision_edge is None:
+                            part_first_collision_edge = clean_e
+                        if first_valid_part is None:
+                            first_valid_part = (node_line, part, clean_e)
                     elif reason == "repeat_loop":
                         stats.rejected_loop += 1
                     else:
@@ -592,7 +649,20 @@ def generate_constrained(
                     accepted = True
                     break
 
-                # Edge retries failed for this part; rewind to start of step to try another part
+                # Réparation physique immédiate (<0,5 ms, 0 token gaspillé) sur l'intention de cette pièce
+                # (le cache est déjà positionné sur edge_snap juste après node_line + '\n')
+                if enable_repair and part_first_collision_edge is not None:
+                    rep_ok, rep_edge = validator.try_repair_edge(node_line, part_first_collision_edge, part)
+                    if rep_ok:
+                        stats.repaired_edges += 1
+                        rep_ids = tokenizer.encode(f"{rep_edge}\n", add_special_tokens=False)
+                        stats.accepted_tokens += len(n_toks) + len(rep_ids)
+                        logits = lm(mx.array([rep_ids]), cache=cache).logits
+                        mx.eval(logits)
+                        accepted = True
+                        break
+
+                # Edge retries + repair failed for this part; rewind to start of step to try another part
                 t_rb = time.perf_counter()
                 _restore_cache(cache, step_snap)
                 stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
@@ -602,15 +672,15 @@ def generate_constrained(
             if accepted:
                 continue
 
-            # Optional fast physical repair if all LLM retries collided on a valid part
-            if enable_repair and last_valid_part is not None:
-                n_line, part_obj, bad_edge = last_valid_part
+            # Fallback ultime sur l'intention #1 du modèle si une réparation n'avait pas encore été tentée
+            if enable_repair and first_valid_part is not None:
+                n_line, part_obj, bad_edge = first_valid_part
                 rep_ok, rep_edge = validator.try_repair_edge(n_line, bad_edge, part_obj)
                 if rep_ok:
                     stats.repaired_edges += 1
-                    # Feed the repaired (node_line + rep_edge) tokens into the restored cache cleanly
                     rep_text = f"{validator.lines[-2]}\n{rep_edge}\n"
                     rep_ids = tokenizer.encode(rep_text, add_special_tokens=False)
+                    stats.accepted_tokens += len(rep_ids)
                     logits = lm(mx.array([rep_ids]), cache=cache).logits
                     mx.eval(logits)
                     continue
@@ -621,7 +691,7 @@ def generate_constrained(
 
         if validator.n_parts >= max_parts and not validator_done:
             stats.stop_reason = "max_parts"
-        elif stats.generated_tokens >= max_tokens and not validator_done:
+        elif (stats.accepted_tokens >= max_tokens or stats.generated_tokens >= max_total_tokens) and not validator_done:
             stats.stop_reason = "max_tokens"
 
         stats.n_parts = validator.n_parts

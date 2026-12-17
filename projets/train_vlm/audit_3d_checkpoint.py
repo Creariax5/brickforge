@@ -141,12 +141,14 @@ def run_generation_3d_audit(
 
             rej_syn = int(st.rejected_node_syntax + st.rejected_edge_syntax)
             rej_col = int(st.rejected_collision)
-            rej_rep = int(getattr(st, "rejected_repeat", 0))
+            rej_rep = int(getattr(st, "rejected_loop", 0))
+            ft_col = int(getattr(st, "first_try_collisions", 0))
+            rep_e = int(getattr(st, "repaired_edges", 0))
             badge = "OK · 0 coll" if ok else "INVALIDE"
             draw.text((14, 9), f"{wp['label']} — {n_act} p. · {badge} · score={phys_score:.2f}", fill=(245, 242, 236))
             draw.text(
                 (14, 30),
-                f"BF16 step {step} · {st.total_ms:.0f} ms · coll={rej_col} · syn={rej_syn} · loop={rej_rep}",
+                f"BF16 step {step} · {st.total_ms:.0f} ms · coll1={ft_col} (rep={rep_e}) · syn={rej_syn} · {st.stop_reason}",
                 fill=(180, 174, 164),
             )
             cards.append(card)
@@ -157,9 +159,12 @@ def run_generation_3d_audit(
                 "n_parts": int(n_act),
                 "valid": bool(ok),
                 "phys_score": round(phys_score, 3),
+                "first_try_collisions": ft_col,
+                "repaired_edges": rep_e,
                 "rejected_collision": rej_col,
                 "rejected_syntax": rej_syn,
                 "rejected_repeat": rej_rep,
+                "stop_reason": st.stop_reason,
                 "total_ms": round(st.total_ms, 1),
             })
 
@@ -171,6 +176,8 @@ def run_generation_3d_audit(
 
     tot_parts = sum(x["n_parts"] for x in items)
     tot_col = sum(x["rejected_collision"] for x in items)
+    tot_ft_col = sum(x["first_try_collisions"] for x in items)
+    tot_repaired = sum(x["repaired_edges"] for x in items)
     tot_syn = sum(x["rejected_syntax"] for x in items)
     tot_rep = sum(x["rejected_repeat"] for x in items)
     tot_attempts = max(1, tot_parts + tot_col + tot_syn + tot_rep)
@@ -180,9 +187,12 @@ def run_generation_3d_audit(
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "avg_parts": round(tot_parts / max(len(items), 1), 1),
         "valid_rate": round(sum(1 for x in items if x["valid"]) / max(len(items), 1), 3),
+        "first_try_collision_rate": round(tot_ft_col / max(1, tot_parts), 4),
         "collision_attempt_rate": round(tot_col / tot_attempts, 4),
         "syntax_error_rate": round(tot_syn / tot_attempts, 4),
         "loop_block_rate": round(tot_rep / tot_attempts, 4),
+        "total_first_try_collisions": tot_ft_col,
+        "total_repaired_edges": tot_repaired,
         "total_collisions_caught": tot_col,
         "total_syntax_caught": tot_syn,
         "total_loops_caught": tot_rep,
@@ -218,9 +228,10 @@ def main() -> int:
     print("🧱 Audit B : Génération 3D témoin (4 modèles) + erreurs collisions/syntaxe...", flush=True)
     gen_3d = run_generation_3d_audit(model, proc, args.out_dir, step=args.step, max_parts=args.max_parts)
     print(
-        f"  ✅ Moy={gen_3d['avg_parts']}p | Collisions bloquées={gen_3d['total_collisions_caught']} "
-        f"({gen_3d['collision_attempt_rate']*100:.1f}%) | Syntaxe={gen_3d['total_syntax_caught']} "
-        f"| Boucles={gen_3d['total_loops_caught']} | {gen_3d['elapsed_s']}s",
+        f"  ✅ Moy={gen_3d['avg_parts']}p | Collisions 1er essai={gen_3d['total_first_try_collisions']} "
+        f"({gen_3d['first_try_collision_rate']*100:.1f}%) | Réparées={gen_3d['total_repaired_edges']} "
+        f"| Retries coll={gen_3d['total_collisions_caught']} ({gen_3d['collision_attempt_rate']*100:.1f}%) "
+        f"| Syntaxe={gen_3d['total_syntax_caught']} | Boucles={gen_3d['total_loops_caught']} | {gen_3d['elapsed_s']}s",
         flush=True,
     )
 
