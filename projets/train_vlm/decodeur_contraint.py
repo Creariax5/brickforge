@@ -169,17 +169,29 @@ class IncrementalBrickValidator:
         if not ok:
             return False, p_reason
 
-        # Garde-fou anti-boucle dégénérée (période 1 : tours X->X->X, période 2 : échelles X->Y->X->Y, période 3)
-        parts_tokens = edge_line.strip().split(None, 1)
-        edge_body = parts_tokens[1] if len(parts_tokens) > 1 else edge_line.strip()
+        # Garde-fou anti-boucle dégénérée (période 1 : tours X->X->X même si yaw/couleur varie,
+        # période 2 : échelles X->Y->X->Y, période 3 : spirales répétitives)
+        parts_tokens = edge_line.strip().split()
+        # Retire l'ID du parent (tok 0) et le yaw/angle terminal numérique qui contournait le filtre
+        # sur les briques 1x1 / rondes (0/90/180/270° aléatoires -> 0 % faux positifs sur 100 MOCs réels)
+        if len(parts_tokens) >= 3 and parts_tokens[-1].lstrip("-").isdigit():
+            edge_body_noyaw = " ".join(parts_tokens[1:-1])
+        else:
+            edge_body_noyaw = " ".join(parts_tokens[1:]) if len(parts_tokens) > 1 else edge_line.strip()
         parent_lag = len(self.parts) - edge.parent
-        sig = (part.part_id, part.color, parent_lag, edge_body)
+        sig = (part.part_id, parent_lag, edge_body_noyaw)
         if self.max_identical_chain is not None and parent_lag <= 3:
             tail = self._step_sigs[-18:] + [sig]
             n_t = len(tail)
-            # Période 1 : > max_identical_chain répétitions consécutives (défaut >6)
+            # Période 1a : > max_identical_chain répétitions consécutives (yaw/couleur ignorés)
             p1_len = self.max_identical_chain + 1
             if n_t >= p1_len and all(x == sig for x in tail[-p1_len:]):
+                return False, "repeat_loop"
+            # Période 1b : chaîne linéaire (parent_lag == 1) de la même pièce > max_identical_chain
+            # même si le connecteur varie (empêche les mâts/tubes 1x1 de 40 briques ; 1 % FP sur 100 MOCs)
+            if parent_lag == 1 and n_t >= p1_len and all(
+                x[0] == part.part_id and x[1] == 1 for x in tail[-p1_len:]
+            ):
                 return False, "repeat_loop"
             # Période 2 : 4 cycles complets identiques (8 pièces alternées en échelle)
             if n_t >= 8 and tail[-8:-6] == tail[-6:-4] == tail[-4:-2] == tail[-2:]:
