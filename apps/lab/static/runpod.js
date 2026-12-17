@@ -296,6 +296,35 @@
           </section>
         </div>
 
+        <h3 class="rp-sec">Audit 3D &amp; Erreurs physiques (hors syntaxe)</h3>
+        <div class="trf-grid2 rp-audit-grid" id="rpAuditWrap" hidden>
+          <section class="rp-card">
+            <div class="rp-card-head">
+              <h3 id="rp3dTitle">Précision des vrais choix 3D</h3>
+              <span class="status ok" id="rp3dBadge">—</span>
+            </div>
+            <p class="rp-note">Sépare les vrais choix 3D (<strong>pièce</strong>, <strong>couleur</strong>, <strong>branchement parent/connecteur/yaw</strong>) de la syntaxe mécanique.</p>
+            <div class="rp-bars" id="rp3dBars"></div>
+          </section>
+
+          <section class="rp-card">
+            <div class="rp-card-head">
+              <h3>Erreurs 3D en génération libre</h3>
+              <span class="status" id="rpGenBadge">—</span>
+            </div>
+            <p class="rp-note">Collisions physiques, erreurs de syntaxe et boucles interceptées lors de la construction réelle des 4 modèles témoins.</p>
+            <div id="rpGenTable"></div>
+          </section>
+        </div>
+
+        <section class="rp-card" id="rpGalCard" hidden>
+          <div class="rp-card-head">
+            <h3 id="rpGalTitle">Galerie visuelle BF16</h3>
+            <span class="rp-note" style="margin:0">Cliquer pour agrandir</span>
+          </div>
+          <img id="rpGalImg" class="rp-gal-img" alt="Galerie témoin BF16" />
+        </section>
+
         <h3 class="rp-sec">Machine &amp; Cadence</h3>
         <div class="rp-grid3">
           <section class="rp-card">
@@ -614,6 +643,7 @@
 
       RP.rawLog = d.log_tail || "";
       applyLogFilter();
+      await refreshAudits();
     } catch (err) {
       const off = document.getElementById("rpOffline");
       if (off) { off.hidden = false; off.textContent = "Erreur RunPod : " + err.message; }
@@ -621,6 +651,80 @@
       RP.inFlight = false;
       clearTimeout(RP.timer);
       if (S.tab === "runpod") RP.timer = setTimeout(refreshRunpod, 5000);
+    }
+  }
+
+  async function refreshAudits() {
+    try {
+      const res = await api("/api/runpod/audits");
+      const list = res.audits || [];
+      const wrap = document.getElementById("rpAuditWrap");
+      const galCard = document.getElementById("rpGalCard");
+      if (!list.length) {
+        if (wrap) wrap.hidden = true;
+        if (galCard) galCard.hidden = true;
+        return;
+      }
+      const latest = list[list.length - 1];
+      if (wrap) wrap.hidden = false;
+
+      const t3 = latest.token_3d || {};
+      const g3 = latest.gen_3d || {};
+      document.getElementById("rp3dTitle").textContent = `Précision des vrais choix 3D · step ${latest.step}`;
+      document.getElementById("rp3dBadge").textContent = `Choix 3D : ${(t3.val_acc_3d * 100).toFixed(1)} %`;
+
+      const axes = [
+        { lbl: "Choix 3D combinés", val: t3.val_acc_3d, share: t3.val_share_3d, col: "var(--accent)", bold: true },
+        { lbl: "Type de pièce LEGO", val: t3.val_acc_part, share: t3.val_share_part, col: "var(--k-curved)" },
+        { lbl: "Couleur LDraw", val: t3.val_acc_color, share: t3.val_share_color, col: "var(--warn)" },
+        { lbl: "Branchement 3D (parent · stud · yaw)", val: t3.val_acc_conn, share: t3.val_share_conn, col: "var(--k-slope)" },
+        { lbl: "Syntaxe mécanique (|, stud, IDs)", val: t3.val_acc_syntax, share: t3.val_share_syntax, col: "var(--muted)" },
+      ];
+      document.getElementById("rp3dBars").innerHTML = axes.map((a) => {
+        const pct = (a.val || 0) * 100;
+        const sh = a.share != null ? ` (${(a.share * 100).toFixed(0)} % des tokens)` : "";
+        return `
+          <div class="rp-bar-row ${a.bold ? "is-main" : ""}">
+            <div class="rp-bar-lbl"><span>${a.lbl}<small>${sh}</small></span><b>${pct.toFixed(1)} %</b></div>
+            <div class="rp-bar-bg"><div style="width:${pct.toFixed(1)}%;background:${a.col}"></div></div>
+          </div>`;
+      }).join("");
+
+      const colRate = ((g3.collision_attempt_rate || 0) * 100).toFixed(1);
+      const synRate = ((g3.syntax_error_rate || 0) * 100).toFixed(1);
+      document.getElementById("rpGenBadge").textContent =
+        `Collisions ${colRate} % · Syntaxe ${synRate} % · Moy ${g3.avg_parts || 0}p`;
+      const rows = (g3.items || []).map((it) => `
+        <tr>
+          <td>${it.label}</td>
+          <td>${it.n_parts} p.</td>
+          <td>${it.rejected_collision}</td>
+          <td>${it.rejected_syntax}</td>
+          <td>${it.rejected_repeat || 0}</td>
+          <td>${it.phys_score != null ? it.phys_score.toFixed(2) : "—"}</td>
+        </tr>`).join("");
+      document.getElementById("rpGenTable").innerHTML = `
+        <table class="trf-table rp-3d-tbl">
+          <thead><tr><th>Modèle témoin</th><th>Pièces</th><th>Coll. 3D</th><th>Err. syn</th><th>Boucles</th><th>Score phy</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+
+      if (latest.gallery_url && galCard) {
+        galCard.hidden = false;
+        document.getElementById("rpGalTitle").textContent =
+          `Galerie visuelle BF16 · step ${latest.step} (${latest.timestamp ? latest.timestamp.slice(11, 16) : ""})`;
+        const img = document.getElementById("rpGalImg");
+        img.src = latest.gallery_url + "?t=" + encodeURIComponent(latest.timestamp || "");
+        img.onclick = () => {
+          const lb = document.getElementById("lightbox");
+          if (lb) {
+            lb.innerHTML = `<img src="${img.src}" alt="Galerie BF16">`;
+            lb.hidden = false;
+          }
+        };
+      }
+    } catch (e) {
+      // silencieux si pas encore d'audit
     }
   }
 

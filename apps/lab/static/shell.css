@@ -435,6 +435,16 @@ body { display: block; }
 .rp-ok { color: var(--ok); }
 .rp-warn { color: var(--warn); }
 .rp-bad { color: var(--bad); }
+.rp-bars { display: flex; flex-direction: column; gap: 9px; margin-top: 4px; }
+.rp-bar-row { display: flex; flex-direction: column; gap: 3px; }
+.rp-bar-row.is-main .rp-bar-lbl { font-weight: 600; color: var(--fg); }
+.rp-bar-lbl { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; color: var(--fg); }
+.rp-bar-lbl small { color: var(--muted); font-size: 11px; margin-left: 4px; }
+.rp-bar-lbl b { font: 600 12.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+.rp-bar-bg { height: 7px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+.rp-bar-bg > div { height: 100%; border-radius: 99px; transition: width .35s ease; }
+.rp-3d-tbl th:first-child, .rp-3d-tbl td:first-child { text-align: left; }
+.rp-gal-img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; display: block; }
 .rp-svg-wrap { position: relative; width: 100%; }
 .rp-chart { width: 100%; height: 220px; display: block; overflow: visible; }
 .rp-tip {

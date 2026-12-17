@@ -176,6 +176,11 @@ def _run_summary(runs_root: Path, run_name: str, gpu_tel: dict, cost_per_hr: flo
             "iter": e.get("iteration", 0),
             "val_loss": e.get("val_loss"),
             "val_acc": e.get("val_acc") if e.get("val_acc") is not None else e.get("val_token_accuracy"),
+            "val_acc_3d": e.get("val_acc_3d"),
+            "val_acc_part": e.get("val_acc_part"),
+            "val_acc_color": e.get("val_acc_color"),
+            "val_acc_conn": e.get("val_acc_conn"),
+            "val_acc_syntax": e.get("val_acc_syntax"),
             "time": e.get("time"),
         }
         for e in prog
