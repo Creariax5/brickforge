@@ -4,6 +4,7 @@
 (function () {
   const RP = {
     selected: null,
+    userPicked: false,
     useEma: true,
     timer: null,
     inFlight: false,
@@ -255,7 +256,7 @@
           <section class="rp-card">
             <div class="rp-card-head">
               <h3>Validation Token Accuracy (%)</h3>
-              <div class="trf-legend">
+              <div class="trf-legend" id="rpAccLegend">
                 <span><i style="background:var(--ok)"></i>Val Acc (%)</span>
               </div>
             </div>
@@ -406,7 +407,12 @@
       if (off) off.hidden = true;
       const runs = rRuns.runs || [];
       const sel = document.getElementById("rpRunSelect");
-      if (!RP.selected && runs.length) RP.selected = runs[0].name;
+      const activeRun = runs.find((r) => r.state === "running");
+      if (runs.length) {
+        if (!RP.selected || (!RP.userPicked && activeRun && RP.selected !== activeRun.name)) {
+          RP.selected = activeRun ? activeRun.name : runs[0].name;
+        }
+      }
       if (sel) {
         sel.innerHTML = runs.map((r) =>
           `<option value="${r.name}" ${r.name === RP.selected ? "selected" : ""}>${r.name} (${r.iter}/${r.target_iters})</option>`
@@ -480,14 +486,14 @@
       const deltaStr = lastDelta != null ? ` · Δ ${lastDelta >= 0 ? "+" : ""}${lastDelta.toFixed(4)}` : "";
       document.getElementById("rpValConf").textContent = lastConf != null
         ? `confiance ${lastConf.toFixed(1)} %${deltaStr}`
-        : "prochaine éval @ step 300";
+        : "en attente 1ʳᵉ éval";
 
       document.getElementById("rpAcc").textContent = d.best_val_acc != null
         ? `${(d.best_val_acc * 100).toFixed(2)} %`
         : "en attente";
       document.getElementById("rpAccSub").textContent = d.best_val_acc != null
         ? `err 3D ≈ ${(100 - d.best_val_acc * 100).toFixed(1)} % (${valPts.length} évals)`
-        : "prochaine éval @ step 300";
+        : "en attente 1ʳᵉ éval";
 
       // KPI Généralisation (Val - Train)
       const gapEl = document.getElementById("rpGap");
@@ -549,15 +555,35 @@
       const accPlot = valPts
         .filter((p) => p.val_acc != null)
         .map((p) => ({ x: p.iter, y: p.val_acc * 100, loss: p.val_loss }));
-      const accMin = accPlot.length ? Math.max(70, Math.floor(Math.min(...accPlot.map((p) => p.y)) - 1.5)) : 78;
-      const accMax = accPlot.length ? Math.min(100, Math.ceil(Math.max(...accPlot.map((p) => p.y)) + 1.5)) : 95;
-      renderChart("rpChartAcc", "rpTipAcc", [
-        { label: "Val Acc", color: cOk, pts: accPlot, dots: true, fill: true, width: 2.3 },
-      ], {
+      const acc3dPlot = valPts
+        .filter((p) => p.val_acc_3d != null)
+        .map((p) => ({ x: p.iter, y: p.val_acc_3d * 100 }));
+      const connPlot = valPts
+        .filter((p) => p.val_acc_conn != null)
+        .map((p) => ({ x: p.iter, y: p.val_acc_conn * 100 }));
+      const accSeries = [
+        { label: "Val Acc", color: cOk, pts: accPlot, dots: true, fill: !acc3dPlot.length, width: 2.3 },
+      ];
+      if (acc3dPlot.length) {
+        accSeries.push({ label: "Choix 3D", color: cAccent, pts: acc3dPlot, dots: true, width: 2.2 });
+      }
+      if (connPlot.length) {
+        accSeries.push({ label: "Branchement", color: cSlope, pts: connPlot, dots: true, width: 2.0 });
+      }
+      const accLeg = document.getElementById("rpAccLegend");
+      if (accLeg) {
+        accLeg.innerHTML = acc3dPlot.length
+          ? `<span><i style="background:var(--ok)"></i>Global</span><span><i style="background:var(--accent)"></i>Choix 3D</span><span><i style="background:var(--k-slope)"></i>Branchement</span>`
+          : `<span><i style="background:var(--ok)"></i>Val Acc (%)</span>`;
+      }
+      const allAccY = [...accPlot, ...acc3dPlot, ...connPlot].map((p) => p.y);
+      const accMin = allAccY.length ? Math.max(50, Math.floor(Math.min(...allAccY) - 2.0)) : 78;
+      const accMax = allAccY.length ? Math.min(100, Math.ceil(Math.max(...allAccY) + 1.5)) : 95;
+      renderChart("rpChartAcc", "rpTipAcc", accSeries, {
         minY: accMin,
         maxY: Math.max(accMin + 2, accMax),
         fmtY: (v) => `${v.toFixed(1)}%`,
-        fmtTip: (p) => `Val Accuracy : ${p.y.toFixed(2)} % (err 3D ≈ ${(100 - p.y).toFixed(1)} %)`,
+        fmtTip: (p, s) => `${s.label} : ${p.y.toFixed(2)} %`,
       });
 
       // Confiance moyenne (%) = exp(-val_loss) * 100
@@ -643,7 +669,8 @@
 
       RP.rawLog = d.log_tail || "";
       applyLogFilter();
-      await refreshAudits();
+      const liveVal3d = [...valPts].reverse().find((p) => p.val_acc_3d != null) || null;
+      await refreshAudits(liveVal3d, d.run_name);
     } catch (err) {
       const off = document.getElementById("rpOffline");
       if (off) { off.hidden = false; off.textContent = "Erreur RunPod : " + err.message; }
@@ -654,24 +681,30 @@
     }
   }
 
-  async function refreshAudits() {
+  async function refreshAudits(liveVal3d = null, runName = "") {
     try {
       const res = await api("/api/runpod/audits");
       const list = res.audits || [];
       const wrap = document.getElementById("rpAuditWrap");
       const galCard = document.getElementById("rpGalCard");
-      if (!list.length) {
+      if (!list.length && !liveVal3d) {
         if (wrap) wrap.hidden = true;
         if (galCard) galCard.hidden = true;
         return;
       }
-      const latest = list[list.length - 1];
+      const latest = list.length ? list[list.length - 1] : null;
       if (wrap) wrap.hidden = false;
 
-      const t3 = latest.token_3d || {};
-      const g3 = latest.gen_3d || {};
-      document.getElementById("rp3dTitle").textContent = `Précision des vrais choix 3D · step ${latest.step}`;
-      document.getElementById("rp3dBadge").textContent = `Choix 3D : ${(t3.val_acc_3d * 100).toFixed(1)} %`;
+      const t3 = liveVal3d || (latest && latest.token_3d) || {};
+      const g3 = (latest && latest.gen_3d) || {};
+      if (liveVal3d) {
+        document.getElementById("rp3dTitle").textContent = `Précision des vrais choix 3D · Live ${runName} step ${liveVal3d.iter}`;
+      } else if (latest) {
+        document.getElementById("rp3dTitle").textContent = `Précision des vrais choix 3D · step ${latest.step}`;
+      }
+      document.getElementById("rp3dBadge").textContent = t3.val_acc_3d != null
+        ? `Choix 3D : ${(t3.val_acc_3d * 100).toFixed(1)} %`
+        : "—";
 
       const axes = [
         { lbl: "Choix 3D combinés", val: t3.val_acc_3d, share: t3.val_share_3d, col: "var(--accent)", bold: true },
@@ -709,7 +742,7 @@
           <tbody>${rows}</tbody>
         </table>`;
 
-      if (latest.gallery_url && galCard) {
+      if (latest && latest.gallery_url && galCard) {
         galCard.hidden = false;
         document.getElementById("rpGalTitle").textContent =
           `Galerie visuelle BF16 · step ${latest.step} (${latest.timestamp ? latest.timestamp.slice(11, 16) : ""})`;
@@ -732,7 +765,7 @@
     S.tab = "runpod";
     mountLayout();
     const sel = h("select", { id: "rpRunSelect" });
-    sel.addEventListener("change", (e) => { RP.selected = e.target.value; refreshRunpod(); });
+    sel.addEventListener("change", (e) => { RP.selected = e.target.value; RP.userPicked = true; refreshRunpod(); });
     const emaBtn = h("button", { class: "btn small" + (RP.useEma ? " on" : ""), id: "rpEmaBtn" }, RP.useEma ? "Lissage EMA : actif" : "Lissage EMA : brut");
     emaBtn.addEventListener("click", () => {
       RP.useEma = !RP.useEma;
