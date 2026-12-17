@@ -115,9 +115,23 @@ def _collect_gpu_telemetry(runs_root: Path) -> dict:
     return info
 
 
+def _active_run_name(active_cmd: str) -> str:
+    """Extrait le nom du run réellement en cours via `--out-dir <path>` (évite les faux positifs avec `--init-adapter`)."""
+    if not active_cmd:
+        return ""
+    toks = active_cmd.split()
+    for i, t in enumerate(toks):
+        if t == "--out-dir" and i + 1 < len(toks):
+            return Path(toks[i + 1]).name
+        if t.startswith("--out-dir="):
+            return Path(t.split("=", 1)[1]).name
+    return ""
+
+
 def _list_runs(runs_root: Path, active_cmd: str, all_done: bool) -> list[dict]:
     if not runs_root.exists():
         return []
+    active_name = _active_run_name(active_cmd)
     out = []
     for d in sorted(runs_root.iterdir()):
         if not d.is_dir():
@@ -125,12 +139,13 @@ def _list_runs(runs_root: Path, active_cmd: str, all_done: bool) -> list[dict]:
         prog = _read_jsonl(d / "progress.jsonl", limit=3000)
         trains = [e for e in prog if e.get("event") == "train"]
         vals = [e for e in prog if e.get("event") == "validation"]
-        if not trains and d.name not in active_cmd:
+        is_active = (d.name == active_name) if active_name else (d.name in active_cmd)
+        if not trains and not is_active:
             continue
         cur = trains[-1].get("iteration", 0) if trains else 0
         tot = trains[-1].get("target_iters", 0) if trains else 0
         best_val = min((v["val_loss"] for v in vals if v.get("val_loss") is not None), default=None)
-        if d.name in active_cmd:
+        if is_active:
             state = "running"
         elif (tot > 0 and cur >= tot) or all_done:
             state = "completed"
@@ -192,7 +207,9 @@ def _run_summary(runs_root: Path, run_name: str, gpu_tel: dict, cost_per_hr: flo
     best_val = min((v["val_loss"] for v in val_pts), default=None)
     best_acc = max((v["val_acc"] for v in val_pts if v.get("val_acc") is not None), default=None)
 
-    if run_name in gpu_tel.get("active_run_cmd", ""):
+    active_name = _active_run_name(gpu_tel.get("active_run_cmd", ""))
+    is_active = (run_name == active_name) if active_name else (run_name in gpu_tel.get("active_run_cmd", ""))
+    if is_active:
         state = "running"
     elif (tot > 0 and cur >= tot) or gpu_tel.get("all_done"):
         state = "completed"
