@@ -40,6 +40,7 @@ window.renderNav = function renderNav() {
   $$('[data-nav="sandbox"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "sandbox")));
   $$('[data-nav="explorer"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "explorer")));
   $$('[data-nav="calibrage"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "calibrage")));
+  $$('[data-nav="runpod"]').forEach((a) => a.setAttribute("aria-current", String(r.kind === "runpod")));
   $("#navNotes").replaceChildren(...SH.notes.slice().reverse().map((n) =>
     h("a", { class: "navnote", href: `#/note/${n.id}`, "aria-current": String(r.kind === "note" && r.id === n.id) },
       h("i", { class: "dot " + (STATUS_CLASS[n.status] || "") }), h("span", {}, n.title))));
@@ -57,6 +58,7 @@ function parseRoute() {
   if (parts[0] === "bac-a-sable") return { kind: "sandbox" };
   if (parts[0] === "explorateur") return { kind: "explorer", num: parts[1], file: parts[2] };
   if (parts[0] === "calibrage") return { kind: "calibrage", vue: parts[1] === "resultats" ? "resultats" : "juger" };
+  if (parts[0] === "runpod") return { kind: "runpod" };
   return { kind: "home" };
 }
 
@@ -64,6 +66,7 @@ async function route() {
   const r = parseRoute();
   SH.route = r;
   renderNav();
+  $("#pageHead").classList.toggle("is-note", r.kind === "note");
   $("#segBar").hidden = true;
   window.scrollTo(0, 0);
   try {
@@ -72,6 +75,7 @@ async function route() {
     else if (r.kind === "sandbox") await pageSandbox();
     else if (r.kind === "explorer") await pageExplorer(r.num, r.file);
     else if (r.kind === "calibrage") pageCalibrage(r.vue);
+    else if (r.kind === "runpod") await pageRunpod();
     else await pageSubject(r.subject, r.tab);
   } catch (e) {
     $("#pageHead").replaceChildren(h("h1", {}, "Erreur"));
@@ -136,7 +140,13 @@ async function pageHome() {
 }
 
 function kpiTile(label, value, sub) {
-  return h("div", { class: "kpi" }, h("dt", {}, label), h("dd", {}, String(value)), sub ? h("small", {}, sub) : null);
+  let main = String(value), extra = sub || "";
+  if (!extra) {
+    const m = main.match(/^([^(]+?)\s*\(([^)]+)\)\s*$/);
+    if (m && m[1].trim().length >= 1) { main = m[1].trim(); extra = m[2].trim(); }
+  }
+  const ddCls = main.length > 16 ? "is-long" : "";
+  return h("div", { class: "kpi" }, h("dt", {}, label), h("dd", { class: ddCls }, main), extra ? h("small", {}, extra) : null);
 }
 
 function noteCard(n) {
@@ -153,17 +163,56 @@ function noteCard(n) {
 
 async function pageNote(id) {
   const n = await api(`/api/journal/${id}`);
-  $("#pageHead").replaceChildren(
-    h("div", { class: "ph-meta" }, h("a", { href: "#/" }, "Cahier"), h("span", {}, "/"), statusChip(n.status), h("span", {}, n.date),
-      n.tags.map((t) => h("span", { class: "tag" }, t))),
+  const ph = $("#pageHead");
+  ph.classList.add("is-note");
+  ph.replaceChildren(
+    h("div", { class: "ph-meta" }, h("a", { href: "#/" }, "Cahier"), h("span", {}, "/"), statusChip(n.status), h("span", {}, n.date)),
     h("h1", {}, n.title),
     h("p", { class: "lede" }, n.summary),
-    n.authors && n.authors.length ? h("p", { class: "authors" }, "Auteurs : " + n.authors.join(", ")) : null);
+    n.authors && n.authors.length ? h("p", { class: "authors" }, "Auteurs : " + n.authors.join(", ")) : null,
+    n.tags && n.tags.length ? h("div", { class: "ph-tags" }, n.tags.map((t) => h("span", { class: "tag" }, t))) : null);
   const body = h("article", { class: "note" });
   body.innerHTML = n.html;
+
+  // Enveloppe les tableaux pour scroll horizontal propre et style carte
+  body.querySelectorAll("table").forEach((tbl) => {
+    const wrap = h("div", { class: "note-table-wrap" });
+    tbl.parentNode.insertBefore(wrap, tbl);
+    wrap.appendChild(tbl);
+  });
+
+  // Transforme les images seules en figures pleine largeur avec légende + zoom
+  if (n.live !== "galerie-bh") {
+    body.querySelectorAll("p").forEach((p) => {
+      if (p.children.length === 1 && p.children[0].tagName === "IMG" && p.textContent.trim() === "") {
+        const img = p.children[0];
+        const fig = h("figure", { class: "note-fig" });
+        fig.appendChild(img);
+        fig.appendChild(h("figcaption", {}, h("span", {}, img.alt || ""), h("span", { class: "fig-zoom" }, "Agrandir ⤢")));
+        p.replaceWith(fig);
+      }
+    });
+  }
+
+  // Sommaire automatique pour les notes longues (>= 3 sections h2)
+  const h2s = Array.from(body.querySelectorAll("h2"));
+  let toc = null;
+  if (h2s.length >= 3) {
+    toc = h("nav", { class: "note-toc", "aria-label": "Sommaire" },
+      h("span", { class: "note-toc-lbl" }, "Sommaire"),
+      ...h2s.map((el, i) => {
+        const sid = `sec-${i}-${el.textContent.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32)}`;
+        el.id = sid;
+        const a = h("a", { href: `#${sid}` }, el.textContent);
+        a.addEventListener("click", (ev) => { ev.preventDefault(); el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+        return a;
+      }));
+  }
+
   const g3d = ["galerie-bh", "i3d", "fill-live", "train-fill"].includes(n.live) ? h("div", { class: n.live === "fill-live" || n.live === "train-fill" ? "flv-host" : "bhg-host" }) : null;
   $("#page-note").replaceChildren(
     n.metrics.length ? h("dl", { class: "kpis" }, n.metrics.map((m) => kpiTile(m.label, m.value))) : null,
+    toc || "",
     g3d || "",
     body,
     n.live && !g3d ? h("h2", { class: "sec live-title" }, h("i", { class: "dot run" }), "Suivi en direct") : "");

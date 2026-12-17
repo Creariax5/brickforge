@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -1085,6 +1086,8 @@ from lab.train_live import router as train_fill_router  # noqa: E402
 app.include_router(train_fill_router)
 from lab.sandbox_api import router as sandbox_router  # noqa: E402
 app.include_router(sandbox_router)
+from lab.runpod_live import router as runpod_router  # noqa: E402
+app.include_router(runpod_router)
 
 # Calibrage du juge (calibrage/) : la même application, servie sous /calibrage/ dans le Lab.
 from calibrage.server import app as calibrage_app  # noqa: E402
