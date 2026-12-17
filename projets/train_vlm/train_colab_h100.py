@@ -486,21 +486,47 @@ def main() -> int:
                 break
             batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
             n_proc = int(batch["attention_mask"].sum().item())
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                loss, n_tok, n_corr = _fused_lm_loss_and_acc(
-                    model, batch, liger_ce=liger_ce, compute_acc=(liger_ce is None)
-                )
-                if torch.isnan(loss) or torch.isinf(loss):
-                    print(f"⚠️ NaN/Inf détecté à opt_step={opt_step}, batch ignoré.", flush=True)
+            try:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    loss, n_tok, n_corr = _fused_lm_loss_and_acc(
+                        model, batch, liger_ce=liger_ce, compute_acc=(liger_ce is None)
+                    )
+                    if torch.isnan(loss) or torch.isinf(loss):
+                        print(f"⚠️ NaN/Inf détecté à opt_step={opt_step}, batch ignoré.", flush=True)
+                        optimizer.zero_grad(set_to_none=True)
+                        micro_in_accum = 0
+                        continue
+                    (loss / args.grad_accum).backward()
+                loss_val = float(loss.item())
+            except torch.OutOfMemoryError:
+                # Repli anti-OOM : divise le micro-batch en 2 sous-batchs (mathématiquement équivalent)
+                torch.cuda.empty_cache()
+                bs_cur = batch["input_ids"].size(0)
+                if bs_cur <= 1 or "pixel_values" in batch:
+                    print(f"⚠️ OOM irrécupérable à opt_step={opt_step} (bs={bs_cur}), batch ignoré.", flush=True)
                     optimizer.zero_grad(set_to_none=True)
                     micro_in_accum = 0
                     continue
-                (loss / args.grad_accum).backward()
+                mid = bs_cur // 2
+                n_tok, n_corr, loss_sum = 0, 0, 0.0
+                for sl in (slice(0, mid), slice(mid, bs_cur)):
+                    sub = {k: v[sl] for k, v in batch.items()}
+                    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                        s_loss, s_tok, s_corr = _fused_lm_loss_and_acc(
+                            model, sub, liger_ce=liger_ce, compute_acc=(liger_ce is None)
+                        )
+                        if s_tok > 0 and not (torch.isnan(s_loss) or torch.isinf(s_loss)):
+                            (s_loss * (s_tok / max(1, int((batch["labels"][:, 1:] != -100).sum().item()))) / args.grad_accum).backward()
+                            loss_sum += float(s_loss.item()) * s_tok
+                            n_tok += s_tok
+                            n_corr += s_corr
+                loss_val = loss_sum / max(n_tok, 1)
+                print(f"ℹ️ Pic VRAM géré par split anti-OOM à opt_step={opt_step} (bs={bs_cur} -> 2x{mid})", flush=True)
 
             if n_tok > 0:
                 accum_corr += n_corr
                 accum_tok += n_tok
-                accum_loss += float(loss.item()) * n_tok
+                accum_loss += loss_val * n_tok
             win_tok += n_tok
             win_proc_tok += n_proc
             micro_in_accum += 1
