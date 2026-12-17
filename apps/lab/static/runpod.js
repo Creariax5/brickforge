@@ -54,7 +54,8 @@
     const svg = document.getElementById(svgId);
     const tip = document.getElementById(tipId);
     if (!svg || !tip) return;
-    const W = 620, H = 220, padL = 52, padR = 14, padT = 14, padB = 26;
+    const vb = (svg.getAttribute("viewBox") || "0 0 620 215").split(/\s+/).map(Number);
+    const W = vb[2] || 620, H = vb[3] || 215, padL = 52, padR = 14, padT = 14, padB = 26;
     const cw = W - padL - padR, ch = H - padT - padB;
 
     const cLine = cssVar("--line", "#d9d5cc");
@@ -100,10 +101,11 @@
       html += `<text x="${xp}" y="${H - 7}" text-anchor="middle" fill="${cMuted}" font-size="10" font-family="var(--font-mono)">${xv}</text>`;
     }
 
-    if (opts.refLine != null) {
-      const yr = sy(opts.refLine.y);
+    const refLines = opts.refLines || (opts.refLine ? [opts.refLine] : []);
+    for (const rl of refLines) {
+      const yr = sy(rl.y);
       if (yr >= padT && yr <= padT + ch) {
-        html += `<line x1="${padL}" y1="${yr}" x2="${W - padR}" y2="${yr}" stroke="${opts.refLine.color}" stroke-width="1.2" stroke-dasharray="5,4"/>`;
+        html += `<line x1="${padL}" y1="${yr}" x2="${W - padR}" y2="${yr}" stroke="${rl.color}" stroke-width="${rl.width || 1.2}" stroke-dasharray="${rl.dash || "5,4"}"/>`;
       }
     }
 
@@ -222,20 +224,18 @@
         </section>
 
         <dl class="kpis rp-kpis">
-          <div class="kpi"><dt>Train Loss (EMA)</dt><dd id="rpLoss">—</dd><small id="rpLossRaw">brut —</small></div>
-          <div class="kpi"><dt>Meilleure Val Loss</dt><dd id="rpVal">—</dd><small id="rpValAcc">prochaine éval @ step 300</small></div>
+          <div class="kpi"><dt>Val Loss · Confiance</dt><dd id="rpVal">—</dd><small id="rpValConf">en attente @ step 300</small></div>
+          <div class="kpi"><dt>Token Accuracy</dt><dd id="rpAcc">—</dd><small id="rpAccSub">prochaine éval @ step 300</small></div>
+          <div class="kpi"><dt>Généralisation</dt><dd id="rpGap">—</dd><small id="rpGapSub">écart Val − Train</small></div>
           <div class="kpi"><dt>Débit BF16</dt><dd id="rpTps">—</dd><small id="rpSpeedup">vs Mac Studio 154 tok/s</small></div>
           <div class="kpi">
-            <dt>GPU · Puissance</dt><dd id="rpGpu">—</dd><small id="rpPower">—</small>
-            <div class="rp-mini"><div id="rpBarGpu" style="width:0%"></div></div>
-          </div>
-          <div class="kpi">
-            <dt>VRAM A100</dt><dd id="rpVram">—</dd><small id="rpVramPeak">—</small>
+            <dt>GPU · VRAM A100</dt><dd id="rpGpuVram">—</dd><small id="rpPower">—</small>
             <div class="rp-mini"><div id="rpBarVram" style="width:0%"></div></div>
           </div>
           <div class="kpi"><dt>Budget RunPod</dt><dd id="rpBal">—</dd><small id="rpCostSub">—</small></div>
         </dl>
 
+        <h3 class="rp-sec">Qualité du modèle</h3>
         <div class="trf-grid2 rp-charts">
           <section class="rp-card">
             <div class="rp-card-head">
@@ -245,9 +245,9 @@
                 <span><i style="background:var(--ok)"></i>Val Loss</span>
               </div>
             </div>
-            <p class="rp-note">Cross-entropy moyenne sur les tokens BrickNet générés (plus bas = meilleur). Calculée sur 160 modèles de validation jamais vus à l'entraînement.</p>
+            <p class="rp-note">Cross-entropy sur les tokens BrickNet (plus bas = mieux). Train EMA : <strong id="rpTrainInline">—</strong>.</p>
             <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartLoss" viewBox="0 0 620 220"></svg>
+              <svg class="rp-chart" id="rpChartLoss" viewBox="0 0 620 215"></svg>
               <div class="rp-tip" id="rpTipLoss"></div>
             </div>
           </section>
@@ -259,23 +259,55 @@
                 <span><i style="background:var(--ok)"></i>Val Acc (%)</span>
               </div>
             </div>
-            <p class="rp-note">Part des tokens BrickNet prédits exactement juste (sans triche) sur validation. <strong>~78 %</strong> sont de la syntaxe mécanique (<code>|</code>, <code>stud</code>, <code>hole</code>, IDs) ; les <strong>~22 %</strong> restants sont les vrais choix 3D (pièce, couleur, branchement). Passer de <strong>85 % → 90 %</strong> divise donc les erreurs 3D par ~2.</p>
+            <p class="rp-note">Tokens prédits exactement juste sur validation. <strong>~78 %</strong> = syntaxe mécanique (<code>|</code>, <code>stud</code>, <code>hole</code>) ; <strong>~22 %</strong> = vrais choix 3D (pièce, couleur, parent). <strong>85 % → 90 %</strong> divise les erreurs 3D par ~2.</p>
             <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartAcc" viewBox="0 0 620 220"></svg>
+              <svg class="rp-chart" id="rpChartAcc" viewBox="0 0 620 215"></svg>
               <div class="rp-tip" id="rpTipAcc"></div>
             </div>
           </section>
 
           <section class="rp-card">
             <div class="rp-card-head">
+              <h3>Confiance moyenne sur le vrai token (%)</h3>
+              <div class="trf-legend">
+                <span><i style="background:var(--k-round)"></i>Confiance = exp(−val_loss)</span>
+              </div>
+            </div>
+            <p class="rp-note">Probabilité moyenne accordée au vrai token humain sur validation (<strong>100 %</strong> = certitude parfaite, <strong>50 %</strong> = hésitation entre 2 choix). Perplexité affichée au survol.</p>
+            <div class="rp-svg-wrap">
+              <svg class="rp-chart" id="rpChartConf" viewBox="0 0 620 215"></svg>
+              <div class="rp-tip" id="rpTipConf"></div>
+            </div>
+          </section>
+
+          <section class="rp-card">
+            <div class="rp-card-head">
+              <h3>Overfitting &amp; Vitesse de progrès</h3>
+              <div class="trf-legend">
+                <span><i style="background:var(--bad)"></i>Écart Val − Train</span>
+                <span><i style="background:var(--ok)"></i>Gain (−Δ val_loss)</span>
+              </div>
+            </div>
+            <p class="rp-note"><strong>Rouge proche de 0</strong> (&lt; +0,06) = généralise sainement. <strong>Vert &gt; 0</strong> = progresse encore entre chaque éval (approche de 0 = plateau).</p>
+            <div class="rp-svg-wrap">
+              <svg class="rp-chart" id="rpChartHealth" viewBox="0 0 620 215"></svg>
+              <div class="rp-tip" id="rpTipHealth"></div>
+            </div>
+          </section>
+        </div>
+
+        <h3 class="rp-sec">Machine &amp; Cadence</h3>
+        <div class="rp-grid3">
+          <section class="rp-card">
+            <div class="rp-card-head">
               <h3>Débit BF16 (tok/s)</h3>
               <div class="trf-legend">
-                <span><i style="background:var(--k-curved)"></i>RunPod BF16</span>
-                <span><i style="background:var(--muted)"></i>Mac Studio (154)</span>
+                <span><i style="background:var(--k-curved)"></i>A100</span>
+                <span><i style="background:var(--muted)"></i>Mac (154)</span>
               </div>
             </div>
             <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartTps" viewBox="0 0 620 220"></svg>
+              <svg class="rp-chart rp-chart-sm" id="rpChartTps" viewBox="0 0 620 190"></svg>
               <div class="rp-tip" id="rpTipTps"></div>
             </div>
           </section>
@@ -284,40 +316,26 @@
             <div class="rp-card-head">
               <h3>VRAM Pic (Go / 80 Go)</h3>
               <div class="trf-legend">
-                <span><i style="background:var(--k-slope)"></i>Pic PyTorch</span>
-                <span><i style="background:var(--bad)"></i>Seuil 74 Go</span>
+                <span><i style="background:var(--k-slope)"></i>Pic</span>
+                <span><i style="background:var(--bad)"></i>74 Go</span>
               </div>
             </div>
             <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartMem" viewBox="0 0 620 220"></svg>
+              <svg class="rp-chart rp-chart-sm" id="rpChartMem" viewBox="0 0 620 190"></svg>
               <div class="rp-tip" id="rpTipMem"></div>
             </div>
           </section>
 
           <section class="rp-card">
             <div class="rp-card-head">
-              <h3>Learning Rate (Cosine Decay)</h3>
+              <h3>Learning Rate</h3>
               <div class="trf-legend">
-                <span><i style="background:var(--warn)"></i>LR</span>
+                <span><i style="background:var(--warn)"></i>Cosine</span>
               </div>
             </div>
             <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartLr" viewBox="0 0 620 220"></svg>
+              <svg class="rp-chart rp-chart-sm" id="rpChartLr" viewBox="0 0 620 190"></svg>
               <div class="rp-tip" id="rpTipLr"></div>
-            </div>
-          </section>
-
-          <section class="rp-card">
-            <div class="rp-card-head">
-              <h3>Perplexité Validation (exp(val_loss))</h3>
-              <div class="trf-legend">
-                <span><i style="background:var(--k-round)"></i>Perplexité</span>
-              </div>
-            </div>
-            <p class="rp-note">Nombre moyen de tokens hésités à chaque position sur validation (1,00 = certitude parfaite, 1,45 = très peu d'hésitation).</p>
-            <div class="rp-svg-wrap">
-              <svg class="rp-chart" id="rpChartPpl" viewBox="0 0 620 220"></svg>
-              <div class="rp-tip" id="rpTipPpl"></div>
             </div>
           </section>
         </div>
@@ -402,18 +420,62 @@
         `step ${(d.iter || 0).toLocaleString("fr-FR")} / ${(d.target_iters || 0).toLocaleString("fr-FR")} (${exDone.toLocaleString("fr-FR")} / ${exTot.toLocaleString("fr-FR")} ex.) · écoulé ${fmtDur(lastTr?.elapsed_s || 0)} · ${etaStr}`;
 
       const trPts = d.train_points || [];
+      const valPts = d.val_points || [];
       const losses = trPts.map((p) => p.loss);
       const lossesEma = ema(losses, 0.25);
       const curLoss = lastTr ? lastTr.loss : null;
       const curLossEma = lossesEma.length ? lossesEma[lossesEma.length - 1] : null;
-      document.getElementById("rpLoss").textContent = curLossEma != null ? curLossEma.toFixed(4) : "—";
       const lrTxt = lastTr?.lr != null ? ` · LR ${lastTr.lr.toExponential(1)}` : "";
-      document.getElementById("rpLossRaw").textContent = curLoss != null ? `brut ${curLoss.toFixed(4)}${lrTxt}` : "—";
+      const trInline = document.getElementById("rpTrainInline");
+      if (trInline) {
+        trInline.textContent = curLossEma != null ? `${curLossEma.toFixed(4)} (brut ${curLoss.toFixed(4)}${lrTxt})` : "—";
+      }
+
+      // Helper : train_loss EMA la plus proche d'un step de validation
+      const nearestTrainEma = (step) => {
+        if (!trPts.length) return null;
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i < trPts.length; i++) {
+          const dist = Math.abs(trPts[i].iter - step);
+          if (dist < bd) { bd = dist; bi = i; }
+        }
+        return lossesEma[bi] != null ? lossesEma[bi] : trPts[bi].loss;
+      };
+
+      const lastVal = valPts.length ? valPts[valPts.length - 1] : null;
+      const prevVal = valPts.length >= 2 ? valPts[valPts.length - 2] : null;
+      const lastDelta = (lastVal && prevVal) ? (lastVal.val_loss - prevVal.val_loss) : null;
+      const lastConf = lastVal ? Math.exp(-lastVal.val_loss) * 100 : null;
 
       document.getElementById("rpVal").textContent = d.best_val_loss != null ? d.best_val_loss.toFixed(4) : "en attente";
-      document.getElementById("rpValAcc").textContent = d.best_val_acc != null
-        ? `val_acc ${(d.best_val_acc * 100).toFixed(2)} % (${(d.val_points || []).length} évals)`
+      const deltaStr = lastDelta != null ? ` · Δ ${lastDelta >= 0 ? "+" : ""}${lastDelta.toFixed(4)}` : "";
+      document.getElementById("rpValConf").textContent = lastConf != null
+        ? `confiance ${lastConf.toFixed(1)} %${deltaStr}`
         : "prochaine éval @ step 300";
+
+      document.getElementById("rpAcc").textContent = d.best_val_acc != null
+        ? `${(d.best_val_acc * 100).toFixed(2)} %`
+        : "en attente";
+      document.getElementById("rpAccSub").textContent = d.best_val_acc != null
+        ? `err 3D ≈ ${(100 - d.best_val_acc * 100).toFixed(1)} % (${valPts.length} évals)`
+        : "prochaine éval @ step 300";
+
+      // KPI Généralisation (Val - Train)
+      const gapEl = document.getElementById("rpGap");
+      const gapSubEl = document.getElementById("rpGapSub");
+      if (lastVal) {
+        const tNear = nearestTrainEma(lastVal.iter);
+        const gap = tNear != null ? (lastVal.val_loss - tNear) : null;
+        if (gap != null) {
+          const tag = gap <= 0.03 ? "Sain ✓" : gap <= 0.06 ? "À surveiller" : "Overfitting ⚠";
+          const cls = gap <= 0.03 ? "rp-ok" : gap <= 0.06 ? "rp-warn" : "rp-bad";
+          gapEl.innerHTML = `<span class="${cls}">${gap >= 0 ? "+" : ""}${gap.toFixed(3)}</span>`;
+          gapSubEl.textContent = `${tag} (Val − Train)`;
+        }
+      } else {
+        gapEl.textContent = "—";
+        gapSubEl.textContent = "écart Val − Train";
+      }
 
       const curTps = lastTr?.tps;
       document.getElementById("rpTps").textContent = curTps != null ? `${Math.round(curTps).toLocaleString("fr-FR")} tok/s` : "—";
@@ -421,13 +483,9 @@
         ? `${(curTps / 154.0).toFixed(1)}× plus rapide que Mac Studio`
         : "vs Mac Studio 154 tok/s";
 
-      document.getElementById("rpGpu").textContent = `${Math.round(g.gpu_util_pct || 0)} %`;
-      document.getElementById("rpPower").textContent = `${g.power_w || 0} W / ${g.power_limit_w || 400} W · ${g.temp_c || 0} °C`;
-      document.getElementById("rpBarGpu").style.width = `${Math.min(100, g.gpu_util_pct || 0)}%`;
-
       const vPct = g.vram_total_gb > 0 ? (g.vram_used_gb / g.vram_total_gb) * 100 : 0;
-      document.getElementById("rpVram").textContent = `${(g.vram_used_gb || 0).toFixed(1)} / ${(g.vram_total_gb || 80).toFixed(0)} Go`;
-      document.getElementById("rpVramPeak").textContent = lastTr?.peak_gb ? `pic PyTorch ${lastTr.peak_gb.toFixed(1)} Go` : "—";
+      document.getElementById("rpGpuVram").textContent = `${Math.round(g.gpu_util_pct || 0)} % · ${(g.vram_used_gb || 0).toFixed(0)}/${(g.vram_total_gb || 80).toFixed(0)} Go`;
+      document.getElementById("rpPower").textContent = `${g.power_w || 0} W · ${g.temp_c || 0} °C · pic ${(lastTr?.peak_gb || 0).toFixed(1)} Go`;
       document.getElementById("rpBarVram").style.width = `${Math.min(100, vPct)}%`;
 
       const balReal = acc && acc.balance_usd != null ? acc.balance_usd : b.balance_est_usd;
@@ -447,7 +505,7 @@
 
       const lossRaw = trPts.map((p) => ({ x: p.iter, y: p.loss }));
       const lossPlot = RP.useEma ? trPts.map((p, i) => ({ x: p.iter, y: lossesEma[i] })) : lossRaw;
-      const valPlot = (d.val_points || []).map((p) => ({ x: p.iter, y: p.val_loss, acc: p.val_acc }));
+      const valPlot = valPts.map((p) => ({ x: p.iter, y: p.val_loss, acc: p.val_acc }));
 
       renderChart("rpChartLoss", "rpTipLoss", [
         { label: "Train", color: cAccent, pts: lossPlot, rawPts: RP.useEma ? lossRaw : null, fill: true },
@@ -459,7 +517,7 @@
           : `${s.label} : ${p.y.toFixed(4)}`,
       });
 
-      const accPlot = (d.val_points || [])
+      const accPlot = valPts
         .filter((p) => p.val_acc != null)
         .map((p) => ({ x: p.iter, y: p.val_acc * 100, loss: p.val_loss }));
       const accMin = accPlot.length ? Math.max(70, Math.floor(Math.min(...accPlot.map((p) => p.y)) - 1.5)) : 78;
@@ -473,14 +531,50 @@
         fmtTip: (p) => `Val Accuracy : ${p.y.toFixed(2)} % (err 3D ≈ ${(100 - p.y).toFixed(1)} %)`,
       });
 
-      const pplPlot = (d.val_points || [])
+      // Confiance moyenne (%) = exp(-val_loss) * 100
+      const confPlot = valPts
         .filter((p) => p.val_loss != null)
-        .map((p) => ({ x: p.iter, y: Math.exp(p.val_loss), loss: p.val_loss }));
-      renderChart("rpChartPpl", "rpTipPpl", [
-        { label: "Perplexité", color: cRound, pts: pplPlot, dots: true, fill: true, width: 2.2 },
+        .map((p) => ({ x: p.iter, y: Math.exp(-p.val_loss) * 100, ppl: Math.exp(p.val_loss), loss: p.val_loss }));
+      const cMin = confPlot.length ? Math.max(40, Math.floor(Math.min(...confPlot.map((p) => p.y)) - 2)) : 60;
+      const cMax = confPlot.length ? Math.min(100, Math.ceil(Math.max(...confPlot.map((p) => p.y)) + 2)) : 80;
+      renderChart("rpChartConf", "rpTipConf", [
+        { label: "Confiance", color: cRound, pts: confPlot, dots: true, fill: true, width: 2.3 },
       ], {
-        fmtY: (v) => v.toFixed(2),
-        fmtTip: (p) => `Perplexité : ${p.y.toFixed(3)} (val_loss ${p.loss.toFixed(4)})`,
+        minY: cMin,
+        maxY: Math.max(cMin + 4, cMax),
+        fmtY: (v) => `${v.toFixed(0)}%`,
+        fmtTip: (p) => `Confiance : ${p.y.toFixed(1)} % (PPL ${p.ppl.toFixed(2)})`,
+      });
+
+      // Santé : Écart Val - Train (overfitting) & Gain par éval (-Δ val_loss)
+      const gapPlot = valPts
+        .map((p) => {
+          const tNear = nearestTrainEma(p.iter);
+          return tNear != null ? { x: p.iter, y: p.val_loss - tNear } : null;
+        })
+        .filter(Boolean);
+      const gainPlot = [];
+      for (let i = 1; i < valPts.length; i++) {
+        gainPlot.push({
+          x: valPts[i].iter,
+          y: valPts[i - 1].val_loss - valPts[i].val_loss,
+        });
+      }
+      const healthVals = [...gapPlot.map((p) => p.y), ...gainPlot.map((p) => p.y), 0, 0.065];
+      const hMin = Math.min(-0.015, Math.min(...healthVals) - 0.01);
+      const hMax = Math.max(0.07, Math.max(...healthVals) + 0.01);
+      renderChart("rpChartHealth", "rpTipHealth", [
+        { label: "Écart Val−Train", color: cBad, pts: gapPlot, dots: true, width: 2.2 },
+        { label: "Gain (−Δ val)", color: cOk, pts: gainPlot, dots: true, width: 2.2 },
+      ], {
+        minY: hMin,
+        maxY: hMax,
+        refLines: [
+          { y: 0, color: cMuted, dash: "3,3", width: 1.0 },
+          { y: 0.06, color: cBad, dash: "5,4", width: 1.2 },
+        ],
+        fmtY: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`,
+        fmtTip: (p, s) => `${s.label} : ${p.y >= 0 ? "+" : ""}${p.y.toFixed(4)}`,
       });
 
       const tpsVals = trPts.map((p) => p.tps);

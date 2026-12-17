@@ -428,6 +428,13 @@ body { display: block; }
 .rp-note { margin: -2px 0 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .rp-note strong { color: var(--fg); font-weight: 600; }
 .rp-note code { font: 500 11px var(--font-mono); background: var(--sunk); padding: 1px 4px; border-radius: 4px; }
+.rp-sec { margin: 4px 0 -4px; font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+.rp-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1050px) { .rp-grid3 { grid-template-columns: 1fr; } }
+.rp-chart-sm { height: 175px; }
+.rp-ok { color: var(--ok); }
+.rp-warn { color: var(--warn); }
+.rp-bad { color: var(--bad); }
 .rp-svg-wrap { position: relative; width: 100%; }
 .rp-chart { width: 100%; height: 220px; display: block; overflow: visible; }
 .rp-tip {
