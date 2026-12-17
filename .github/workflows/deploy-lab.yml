@@ -1,0 +1,40 @@
+name: Deploy Brick Forge Lab
+
+on:
+  push:
+    branches:
+      - main
+      - florian/train-vlm-local
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-brickforge-lab
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to VPS via SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          DEPLOY_BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_vps
+          chmod 600 ~/.ssh/id_vps
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_vps -o StrictHostKeyChecking=yes "${VPS_USER}@${VPS_HOST}" \
+            "bash /home/deploy/brickforge-lab/deploy/lab/update.sh '${DEPLOY_BRANCH}'"
+
+      - name: Verify live HTTPS endpoint
+        run: |
+          for i in 1 2 3 4 5; do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" https://lab.claudeforge.app/api/overview || echo 000)
+            echo "Attempt $i: https://lab.claudeforge.app/api/overview -> HTTP $CODE"
+            if [ "$CODE" = "200" ]; then exit 0; fi
+            sleep 3
+          done
+          exit 1

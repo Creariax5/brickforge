@@ -1113,4 +1113,6 @@ app.mount("/compare", StaticFiles(directory=ROOT / "out" / "compare"), name="com
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
+    host = os.environ.get("LAB_HOST", "127.0.0.1")
+    port = int(os.environ.get("LAB_PORT", "8000"))
+    uvicorn.run(app, host=host, port=port, log_level="warning")
