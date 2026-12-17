@@ -255,6 +255,28 @@ class IncrementalBrickValidator:
                 return True, cand_edge
         return False, ""
 
+    def load_prefix(self, prefix_text: str) -> tuple[bool, str]:
+        """Recharge un graphe partiel BrickNet dans la scène PyBullet pour continuation contrainte."""
+        raw_lines = [ln.strip() for ln in (prefix_text or "").splitlines() if ln.strip()]
+        if not raw_lines:
+            return True, "empty"
+        if self.parts:
+            return False, "prefix_requires_empty_validator"
+        ok, reason = self.try_commit_root(raw_lines[0])
+        if not ok:
+            return False, f"prefix_root:{reason}"
+        for i in range(1, len(raw_lines), 2):
+            if i + 1 >= len(raw_lines):
+                break
+            nl, el = raw_lines[i], raw_lines[i + 1]
+            part, p_reason = self.parse_node_line(nl)
+            if part is None:
+                return False, f"prefix_step_{i}:{p_reason}"
+            ok, s_reason = self.try_commit_step(nl, el, part=part)
+            if not ok:
+                return False, f"prefix_step_{i}:{s_reason}"
+        return True, "ok"
+
 
 def _snapshot_cache(cache: list[Any]) -> list[tuple]:
     snap = []
@@ -370,12 +392,18 @@ def generate_constrained(
     max_retries: int = 6,
     enable_repair: bool = True,
     constrained: bool = True,
+    max_identical_chain: int | None = 6,
+    prefix_text: str | None = None,
+    append_prefix_to_prompt: bool = True,
     seed: int | None = None,
 ) -> tuple[str, StepStats]:
     """Génère une séquence BrickNet avec décodage contraint physique en temps réel.
 
     Si `constrained=False`, exécute le même chemin de génération sans filtrage/rollback
     (témoin exact pour mesurer l'overhead et le gain de validité à modèle identique).
+    Si `prefix_text` est fourni, recharge d'abord le graphe partiel dans la scène PyBullet
+    (et l'ajoute en préfixe assistant si `append_prefix_to_prompt=True`) pour continuer
+    un modèle existant sans aucune collision.
     """
     import mlx.core as mx
     from mlx_vlm.models.cache import make_prompt_cache
@@ -399,13 +427,18 @@ def generate_constrained(
         eos_ids.add(int(tokenizer.eos_token_id))
     newline_ids = set(tokenizer.encode("\n", add_special_tokens=False))
 
-    # 1. Prefill VLM once (text + optional image)
+    clean_prefix = ""
+    if prefix_text and prefix_text.strip():
+        clean_prefix = "\n".join(ln.strip() for ln in prefix_text.splitlines() if ln.strip()) + "\n"
+    prompt_to_prefill = (prompt + clean_prefix) if (clean_prefix and append_prefix_to_prompt) else prompt
+
+    # 1. Prefill VLM once (text + optional image + optional forced assistant prefix)
     t_pre = time.perf_counter()
     images = [image] if isinstance(image, str) else image
     inputs = prepare_inputs(
         processor=processor,
         images=images,
-        prompts=prompt,
+        prompts=prompt_to_prefill,
         image_token_index=getattr(model.config, "image_token_index", None) or getattr(model.config, "image_token_id", None),
     )
     input_ids = inputs["input_ids"]
@@ -435,43 +468,52 @@ def generate_constrained(
             stats.stop_reason = "max_tokens"
         stats.generated_tokens = len(toks_all)
         stats.total_ms = (time.perf_counter() - t_start) * 1000.0
-        text = tokenizer.decode(toks_all)
+        text = clean_prefix + tokenizer.decode(toks_all) if clean_prefix else tokenizer.decode(toks_all)
         stats.n_parts = (text.strip().count("\n") + 2) // 2 if text.strip() else 0
         return text, stats
 
     # 2. Constrained incremental generation with O(1) cache snapshot & rollback
-    with IncrementalBrickValidator() as validator:
-        # Step 0: root node (never ban token 0 because it is the letter ID 'a'!)
-        root_snap = _snapshot_cache(cache)
-        root_logits = logits
-        root_ok = False
-        for attempt in range(max_retries):
-            t_temp = max(temperature, 0.3) + 0.14 * attempt
-            line, toks, next_logits, hit_eos = _generate_one_line(
-                lm, tokenizer, cache, root_logits, eos_ids, newline_ids,
-                temperature=t_temp, top_p=top_p,
-            )
-            stats.generated_tokens += len(toks)
-            if hit_eos and not line.strip():
-                stats.stop_reason = "eos_empty"
-                break
-            ok, reason = validator.try_commit_root(line)
-            if ok:
-                logits = next_logits
-                if attempt == 0:
-                    stats.accepted_first_try += 1
-                root_ok = True
-                break
-            stats.rejected_node_syntax += 1
-            t_rb = time.perf_counter()
-            _restore_cache(cache, root_snap)
-            stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
+    with IncrementalBrickValidator(max_identical_chain=max_identical_chain) as validator:
+        if clean_prefix:
+            ok_pref, pref_reason = validator.load_prefix(clean_prefix)
+            if not ok_pref:
+                stats.stop_reason = f"bad_prefix:{pref_reason}"
+                stats.physics_ms = round(validator.physics_ms, 2)
+                stats.total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                return validator.path_text, stats
 
-        if not root_ok:
-            stats.stop_reason = "root_failed"
-            stats.physics_ms = validator.physics_ms
-            stats.total_ms = (time.perf_counter() - t_start) * 1000.0
-            return validator.path_text, stats
+        # Step 0: root node (never ban token 0 because it is the letter ID 'a'!)
+        if validator.n_parts == 0:
+            root_snap = _snapshot_cache(cache)
+            root_logits = logits
+            root_ok = False
+            for attempt in range(max_retries):
+                t_temp = max(temperature, 0.3) + 0.14 * attempt
+                line, toks, next_logits, hit_eos = _generate_one_line(
+                    lm, tokenizer, cache, root_logits, eos_ids, newline_ids,
+                    temperature=t_temp, top_p=top_p,
+                )
+                stats.generated_tokens += len(toks)
+                if hit_eos and not line.strip():
+                    stats.stop_reason = "eos_empty"
+                    break
+                ok, reason = validator.try_commit_root(line)
+                if ok:
+                    logits = next_logits
+                    if attempt == 0:
+                        stats.accepted_first_try += 1
+                    root_ok = True
+                    break
+                stats.rejected_node_syntax += 1
+                t_rb = time.perf_counter()
+                _restore_cache(cache, root_snap)
+                stats.rollback_ms += (time.perf_counter() - t_rb) * 1000.0
+
+            if not root_ok:
+                stats.stop_reason = "root_failed"
+                stats.physics_ms = validator.physics_ms
+                stats.total_ms = (time.perf_counter() - t_start) * 1000.0
+                return validator.path_text, stats
 
         # Steps 1..max_parts-1: pairs of (node_line, edge_line)
         while validator.n_parts < max_parts and stats.generated_tokens < max_tokens:
