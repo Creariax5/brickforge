@@ -971,8 +971,9 @@ def run_visual_beam_batch(
                     )
                     parent_carryovers[pi].append(carry)
 
-                    # Si le parent s'était déjà terminé sur EOS (modèle fini), inutile de le forcer
-                    if parent.stop_reason == "eos":
+                    # Si le parent s'était déjà terminé sur un vrai EOS avant le plafond de l'étape précédente, inutile de le forcer
+                    prev_target = s_idx * chunk_parts
+                    if parent.stop_reason == "eos" and parent.n_parts < prev_target:
                         continue
 
                     prog_img = None

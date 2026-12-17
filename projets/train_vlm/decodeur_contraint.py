@@ -516,6 +516,7 @@ def generate_constrained(
                 return validator.path_text, stats
 
         # Steps 1..max_parts-1: pairs of (node_line, edge_line)
+        validator_done = False
         while validator.n_parts < max_parts and stats.generated_tokens < max_tokens:
             t_rb = time.perf_counter()
             step_snap = _snapshot_cache(cache)
@@ -617,6 +618,11 @@ def generate_constrained(
             stats.backtrack_aborts += 1
             stats.stop_reason = "backtrack_stop"
             break
+
+        if validator.n_parts >= max_parts and not validator_done:
+            stats.stop_reason = "max_parts"
+        elif stats.generated_tokens >= max_tokens and not validator_done:
+            stats.stop_reason = "max_tokens"
 
         stats.n_parts = validator.n_parts
         stats.physics_ms = round(validator.physics_ms, 2)
