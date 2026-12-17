@@ -245,9 +245,24 @@
                 <span><i style="background:var(--ok)"></i>Val Loss</span>
               </div>
             </div>
+            <p class="rp-note">Cross-entropy moyenne sur les tokens BrickNet générés (plus bas = meilleur). Calculée sur 160 modèles de validation jamais vus à l'entraînement.</p>
             <div class="rp-svg-wrap">
               <svg class="rp-chart" id="rpChartLoss" viewBox="0 0 620 220"></svg>
               <div class="rp-tip" id="rpTipLoss"></div>
+            </div>
+          </section>
+
+          <section class="rp-card">
+            <div class="rp-card-head">
+              <h3>Validation Token Accuracy (%)</h3>
+              <div class="trf-legend">
+                <span><i style="background:var(--ok)"></i>Val Acc (%)</span>
+              </div>
+            </div>
+            <p class="rp-note">Part des tokens BrickNet prédits exactement juste (sans triche) sur validation. <strong>~78 %</strong> sont de la syntaxe mécanique (<code>|</code>, <code>stud</code>, <code>hole</code>, IDs) ; les <strong>~22 %</strong> restants sont les vrais choix 3D (pièce, couleur, branchement). Passer de <strong>85 % → 90 %</strong> divise donc les erreurs 3D par ~2.</p>
+            <div class="rp-svg-wrap">
+              <svg class="rp-chart" id="rpChartAcc" viewBox="0 0 620 220"></svg>
+              <div class="rp-tip" id="rpTipAcc"></div>
             </div>
           </section>
 
@@ -289,6 +304,20 @@
             <div class="rp-svg-wrap">
               <svg class="rp-chart" id="rpChartLr" viewBox="0 0 620 220"></svg>
               <div class="rp-tip" id="rpTipLr"></div>
+            </div>
+          </section>
+
+          <section class="rp-card">
+            <div class="rp-card-head">
+              <h3>Perplexité Validation (exp(val_loss))</h3>
+              <div class="trf-legend">
+                <span><i style="background:var(--k-round)"></i>Perplexité</span>
+              </div>
+            </div>
+            <p class="rp-note">Nombre moyen de tokens hésités à chaque position sur validation (1,00 = certitude parfaite, 1,45 = très peu d'hésitation).</p>
+            <div class="rp-svg-wrap">
+              <svg class="rp-chart" id="rpChartPpl" viewBox="0 0 620 220"></svg>
+              <div class="rp-tip" id="rpTipPpl"></div>
             </div>
           </section>
         </div>
@@ -414,6 +443,7 @@
       const cWarn = cssVar("--warn", "#c98a12");
       const cBad = cssVar("--bad", "#c0392b");
       const cMuted = cssVar("--muted", "#6c685f");
+      const cRound = cssVar("--k-round", "#0aa5b5");
 
       const lossRaw = trPts.map((p) => ({ x: p.iter, y: p.loss }));
       const lossPlot = RP.useEma ? trPts.map((p, i) => ({ x: p.iter, y: lossesEma[i] })) : lossRaw;
@@ -427,6 +457,30 @@
         fmtTip: (p, s) => s.label === "Val" && p.acc != null
           ? `Val Loss : ${p.y.toFixed(4)} (${(p.acc * 100).toFixed(2)} %)`
           : `${s.label} : ${p.y.toFixed(4)}`,
+      });
+
+      const accPlot = (d.val_points || [])
+        .filter((p) => p.val_acc != null)
+        .map((p) => ({ x: p.iter, y: p.val_acc * 100, loss: p.val_loss }));
+      const accMin = accPlot.length ? Math.max(70, Math.floor(Math.min(...accPlot.map((p) => p.y)) - 1.5)) : 78;
+      const accMax = accPlot.length ? Math.min(100, Math.ceil(Math.max(...accPlot.map((p) => p.y)) + 1.5)) : 95;
+      renderChart("rpChartAcc", "rpTipAcc", [
+        { label: "Val Acc", color: cOk, pts: accPlot, dots: true, fill: true, width: 2.3 },
+      ], {
+        minY: accMin,
+        maxY: Math.max(accMin + 2, accMax),
+        fmtY: (v) => `${v.toFixed(1)}%`,
+        fmtTip: (p) => `Val Accuracy : ${p.y.toFixed(2)} % (err 3D ≈ ${(100 - p.y).toFixed(1)} %)`,
+      });
+
+      const pplPlot = (d.val_points || [])
+        .filter((p) => p.val_loss != null)
+        .map((p) => ({ x: p.iter, y: Math.exp(p.val_loss), loss: p.val_loss }));
+      renderChart("rpChartPpl", "rpTipPpl", [
+        { label: "Perplexité", color: cRound, pts: pplPlot, dots: true, fill: true, width: 2.2 },
+      ], {
+        fmtY: (v) => v.toFixed(2),
+        fmtTip: (p) => `Perplexité : ${p.y.toFixed(3)} (val_loss ${p.loss.toFixed(4)})`,
       });
 
       const tpsVals = trPts.map((p) => p.tps);
