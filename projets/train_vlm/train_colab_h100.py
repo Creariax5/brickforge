@@ -75,7 +75,10 @@ class BrickNetVLMDataset(Dataset):
 
 
 class ModalityBucketBatchSampler(Sampler[list[int]]):
-    """Regroupe les micro-batchs par modalité ET longueur similaire (<3 % padding) tout en mélangeant les batchs."""
+    """Regroupe les micro-batchs par modalité ET longueur similaire (<3 % padding) tout en mélangeant les batchs.
+
+    Compatible multi-GPU DDP (rank / world_size) avec longueur strictement égale sur tous les rangs.
+    """
 
     def __init__(
         self,
@@ -83,12 +86,16 @@ class ModalityBucketBatchSampler(Sampler[list[int]]):
         batch_size: int,
         seed: int = 42,
         approx_lens: list[int] | None = None,
+        rank: int = 0,
+        world_size: int = 1,
     ):
         self.txt_ids = [i for i, h in enumerate(has_image) if not h]
         self.img_ids = [i for i, h in enumerate(has_image) if h]
         self.approx_lens = approx_lens
         self.batch_size = batch_size
         self.seed = seed
+        self.rank = rank
+        self.world_size = max(1, world_size)
         self.epoch = 0
 
     def set_epoch(self, epoch: int) -> None:
@@ -100,7 +107,6 @@ class ModalityBucketBatchSampler(Sampler[list[int]]):
         for src_pool in (self.txt_ids, self.img_ids):
             pool = list(src_pool)
             if self.approx_lens is not None and self.batch_size > 1:
-                # Mega-buckets de 64 batchs triés par longueur avec léger bruit pour garder de la diversité entre epochs
                 rng.shuffle(pool)
                 mega = self.batch_size * 64
                 ordered: list[int] = []
@@ -116,10 +122,16 @@ class ModalityBucketBatchSampler(Sampler[list[int]]):
                 if chunk:
                     batches.append(chunk)
         rng.shuffle(batches)
-        yield from batches
+        if self.world_size > 1:
+            n_even = (len(batches) // self.world_size) * self.world_size
+            batches = batches[:n_even]
+            yield from batches[self.rank :: self.world_size]
+        else:
+            yield from batches
 
     def __len__(self) -> int:
-        return math.ceil(len(self.txt_ids) / self.batch_size) + math.ceil(len(self.img_ids) / self.batch_size)
+        tot = math.ceil(len(self.txt_ids) / self.batch_size) + math.ceil(len(self.img_ids) / self.batch_size)
+        return tot // self.world_size if self.world_size > 1 else tot
 
 
 def make_collate_fn(processor: Any, max_seq_length: int):
@@ -334,10 +346,22 @@ def main() -> int:
     ap.add_argument("--grad-checkpoint", action="store_true", default=False)
     ap.add_argument("--load-in-4bit", action="store_true", default=False, help="Active QLoRA NF4 4-bit (requis pour GPU 24 Go comme L4)")
     ap.add_argument("--mirror-dir", type=Path, default=None, help="Dossier miroir persistant (ex. Google Drive) pour copier checkpoints/best_val et latest")
+    ap.add_argument("--resume-examples", type=int, default=0, help="Nombre d'exemples déjà entraînés sur un run précédent (saute ces exemples et poursuit la courbe cosinus)")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
-    torch.manual_seed(args.seed)
+    # Initialisation DDP automatique si lancé via torchrun
+    import torch.distributed as dist
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    rank = int(os.environ.get("RANK", "0"))
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    is_ddp = world_size > 1
+    is_main = rank == 0
+    if is_ddp:
+        torch.cuda.set_device(local_rank)
+        dist.init_process_group(backend="nccl")
+
+    torch.manual_seed(args.seed + rank)
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
@@ -350,10 +374,11 @@ def main() -> int:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     prog_file = args.out_dir / "progress.jsonl"
 
-    device = torch.device("cuda")
-    gpu_name = torch.cuda.get_device_name(0)
-    gpu_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-    print(f"🚀 GPU: {gpu_name} ({gpu_gb:.1f} Go VRAM) | PyTorch {torch.__version__}", flush=True)
+    device = torch.device(f"cuda:{local_rank}")
+    gpu_name = torch.cuda.get_device_name(local_rank)
+    gpu_gb = torch.cuda.get_device_properties(local_rank).total_memory / (1024 ** 3)
+    if is_main:
+        print(f"🚀 GPU: {world_size}x {gpu_name} ({gpu_gb:.1f} Go VRAM/GPU) | PyTorch {torch.__version__}", flush=True)
 
     t0_load = time.perf_counter()
     processor = AutoProcessor.from_pretrained(args.model)
@@ -364,7 +389,7 @@ def main() -> int:
     load_kwargs: dict[str, Any] = {
         "dtype": torch.bfloat16,
         "attn_implementation": "sdpa",
-        "device_map": "cuda",
+        "device_map": {"": local_rank},
     }
     if args.load_in_4bit:
         load_kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -419,36 +444,43 @@ def main() -> int:
     except Exception:
         print("ℹ️ Chunked CE PyTorch activé (fallback sans liger-kernel)", flush=True)
 
-    model.print_trainable_parameters()
-    print(f"✅ Modèle prêt en {time.perf_counter() - t0_load:.1f} s", flush=True)
+    if is_main:
+        model.print_trainable_parameters()
+        print(f"✅ Modèle prêt en {time.perf_counter() - t0_load:.1f} s", flush=True)
 
     train_ds = BrickNetVLMDataset(args.data_dir / "train.jsonl", args.img_root)
     val_ds = BrickNetVLMDataset(args.data_dir / "valid.jsonl", args.img_root)
-    print(f"📦 Dataset : train={len(train_ds)} ({sum(train_ds.has_image)} img) | valid={len(val_ds)}", flush=True)
+    if is_main:
+        print(f"📦 Dataset : train={len(train_ds)} ({sum(train_ds.has_image)} img) | valid={len(val_ds)}", flush=True)
 
     collate = make_collate_fn(processor, args.max_seq_length)
     tr_sampler = ModalityBucketBatchSampler(
-        train_ds.has_image, args.batch_size, seed=args.seed, approx_lens=train_ds.approx_lens
+        train_ds.has_image, args.batch_size, seed=args.seed, approx_lens=train_ds.approx_lens,
+        rank=rank, world_size=world_size,
     )
     va_sampler = ModalityBucketBatchSampler(
-        val_ds.has_image, min(args.batch_size, 4), seed=args.seed, approx_lens=val_ds.approx_lens
+        val_ds.has_image, min(args.batch_size, 4), seed=args.seed, approx_lens=val_ds.approx_lens,
     )
 
     train_loader = DataLoader(train_ds, batch_sampler=tr_sampler, collate_fn=collate, num_workers=4, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_sampler=va_sampler, collate_fn=collate, num_workers=2, pin_memory=True)
 
-    micro_per_epoch = len(tr_sampler)
-    total_micro = int(round(micro_per_epoch * args.epochs))
-    total_opt_steps = max(1, total_micro // args.grad_accum)
+    eff_batch = args.batch_size * args.grad_accum * world_size
+    total_examples_target = int(round(len(train_ds) * args.epochs))
+    total_opt_steps = max(1, total_examples_target // eff_batch)
+    start_opt_step = min(total_opt_steps - 1, max(0, args.resume_examples // eff_batch))
+    skip_micro_first_epoch = (args.resume_examples // (args.batch_size * world_size)) if args.resume_examples > 0 else 0
     if args.max_opt_steps > 0:
-        total_opt_steps = min(total_opt_steps, args.max_opt_steps)
+        total_opt_steps = min(total_opt_steps, start_opt_step + args.max_opt_steps)
     warmup_steps = max(5, int(round(total_opt_steps * args.warmup_ratio)))
 
-    print(
-        f"⚙️ Plan : eff_batch={args.batch_size * args.grad_accum} | total_opt_steps={total_opt_steps} "
-        f"| warmup={warmup_steps} | lr={args.lr} -> {args.min_lr} | seq={args.max_seq_length} | gc={args.grad_checkpoint}",
-        flush=True,
-    )
+    if is_main:
+        print(
+            f"⚙️ Plan : {world_size}x GPU | eff_batch={eff_batch} (bs={args.batch_size}×ga={args.grad_accum}×{world_size}) "
+            f"| step {start_opt_step} -> {total_opt_steps} (resume_ex={args.resume_examples}) "
+            f"| warmup={warmup_steps} | lr={args.lr} -> {args.min_lr} | seq={args.max_seq_length} | gc={args.grad_checkpoint}",
+            flush=True,
+        )
 
     trainable_params = [p for p in model.parameters() if p.requires_grad]
     if args.load_in_4bit:
@@ -466,7 +498,8 @@ def main() -> int:
     model.train()
     optimizer.zero_grad(set_to_none=True)
 
-    opt_step = 0
+    opt_step = start_opt_step
+    steps_done_this_run = 0
     micro_in_accum = 0
     accum_loss = 0.0
     accum_tok = 0
@@ -481,7 +514,11 @@ def main() -> int:
     while opt_step < total_opt_steps:
         tr_sampler.set_epoch(epoch)
         epoch += 1
+        skipped = 0
         for batch in train_loader:
+            if epoch == 1 and skipped < skip_micro_first_epoch:
+                skipped += 1
+                continue
             if opt_step >= total_opt_steps:
                 break
             batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
@@ -532,6 +569,17 @@ def main() -> int:
             micro_in_accum += 1
 
             if micro_in_accum == args.grad_accum:
+                if is_ddp:
+                    # Synchronisation rapide NVLink des seuls gradients LoRA (160 M params = 320 Mo)
+                    grads = [p.grad for p in trainable_params if p.grad is not None]
+                    if grads:
+                        flat = torch.cat([g.view(-1) for g in grads])
+                        dist.all_reduce(flat, op=dist.ReduceOp.AVG)
+                        offset = 0
+                        for g in grads:
+                            n_el = g.numel()
+                            g.copy_(flat[offset : offset + n_el].view_as(g))
+                            offset += n_el
                 cur_lr = lr_for_step(opt_step)
                 for pg in optimizer.param_groups:
                     pg["lr"] = cur_lr
@@ -539,38 +587,50 @@ def main() -> int:
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 opt_step += 1
+                steps_done_this_run += 1
                 micro_in_accum = 0
 
-                if opt_step % args.report_every == 0 or opt_step == 1 or opt_step == total_opt_steps:
+                if opt_step % args.report_every == 0 or steps_done_this_run == 1 or opt_step == total_opt_steps:
+                    if is_ddp:
+                        stats_t = torch.tensor(
+                            [float(win_proc_tok), float(accum_loss), float(accum_tok), float(accum_corr)],
+                            device=device, dtype=torch.float64,
+                        )
+                        dist.all_reduce(stats_t, op=dist.ReduceOp.SUM)
+                        g_proc_tok, g_loss_sum, g_tok, g_corr = stats_t.tolist()
+                    else:
+                        g_proc_tok, g_loss_sum, g_tok, g_corr = float(win_proc_tok), accum_loss, float(accum_tok), float(accum_corr)
                     now = time.perf_counter()
                     dt = max(now - t_win, 1e-6)
-                    tps = win_proc_tok / dt
+                    tps = g_proc_tok / dt
                     el = now - t_start
-                    eta_s = (el / opt_step) * (total_opt_steps - opt_step)
-                    tr_loss = accum_loss / max(accum_tok, 1)
-                    tr_acc = accum_corr / max(accum_tok, 1)
-                    peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
-                    ev = {
-                        "event": "train",
-                        "time": time.time(),
-                        "iteration": opt_step,
-                        "target_iters": total_opt_steps,
-                        "train_loss": round(tr_loss, 4),
-                        "train_token_accuracy": round(tr_acc, 4),
-                        "processed_tokens_per_second": round(tps, 1),
-                        "learning_rate": cur_lr,
-                        "peak_memory": round(peak_gb, 2),
-                        "elapsed_time": round(el, 1),
-                        "remaining_time": round(eta_s, 1),
-                    }
-                    with prog_file.open("a", encoding="utf-8") as pf:
-                        pf.write(json.dumps(ev) + "\n")
-                    print(
-                        f"step {opt_step:5d}/{total_opt_steps} ({100*opt_step/total_opt_steps:5.1f}%) | "
-                        f"loss={tr_loss:.4f} acc={tr_acc*100:5.1f}% | {tps:6.0f} tok/s | "
-                        f"lr={cur_lr:.2e} | VRAM={peak_gb:.1f}/{gpu_gb:.0f}Go | ETA={eta_s/60:.1f}m",
-                        flush=True,
-                    )
+                    eta_s = (el / max(steps_done_this_run, 1)) * (total_opt_steps - opt_step)
+                    tr_loss = g_loss_sum / max(g_tok, 1.0)
+                    tr_acc = g_corr / max(g_tok, 1.0)
+                    peak_gb = torch.cuda.max_memory_allocated(device) / (1024 ** 3)
+                    if is_main:
+                        ev = {
+                            "event": "train",
+                            "time": time.time(),
+                            "iteration": opt_step,
+                            "target_iters": total_opt_steps,
+                            "eff_batch": eff_batch,
+                            "train_loss": round(tr_loss, 4),
+                            "train_token_accuracy": round(tr_acc, 4),
+                            "processed_tokens_per_second": round(tps, 1),
+                            "learning_rate": cur_lr,
+                            "peak_memory": round(peak_gb, 2),
+                            "elapsed_time": round(el, 1),
+                            "remaining_time": round(eta_s, 1),
+                        }
+                        with prog_file.open("a", encoding="utf-8") as pf:
+                            pf.write(json.dumps(ev) + "\n")
+                        print(
+                            f"step {opt_step:5d}/{total_opt_steps} ({100*opt_step/total_opt_steps:5.1f}%) | "
+                            f"loss={tr_loss:.4f} acc={tr_acc*100:5.1f}% | {tps:6.0f} tok/s | "
+                            f"lr={cur_lr:.2e} | VRAM={peak_gb:.1f}/{gpu_gb:.0f}Go | ETA={eta_s/60:.1f}m",
+                            flush=True,
+                        )
                     t_win = now
                     win_tok = 0
                     win_proc_tok = 0
@@ -579,33 +639,39 @@ def main() -> int:
                     accum_corr = 0
 
                 if opt_step % args.eval_every == 0 or opt_step == total_opt_steps:
-                    val_res = evaluate_val(model, val_loader, device, liger_ce=liger_ce)
-                    v_ev = {"event": "validation", "time": time.time(), "iteration": opt_step, **val_res}
-                    with prog_file.open("a", encoding="utf-8") as pf:
-                        pf.write(json.dumps(v_ev) + "\n")
-                    print(
-                        f"  🧪 VAL @ step {opt_step:5d} | val_loss={val_res['val_loss']:.4f} | val_acc={val_res['val_acc']*100:.2f}%",
-                        flush=True,
-                    )
-                    _save_adapter(model, processor, ckpt_dir / "latest")
-                    if args.mirror_dir is not None:
-                        try:
-                            args.mirror_dir.mkdir(parents=True, exist_ok=True)
-                            _save_adapter(model, processor, args.mirror_dir / "latest")
-                            shutil.copy2(prog_file, args.mirror_dir / "progress.jsonl")
-                        except Exception as exc:
-                            print(f"  ⚠️ Miroir Drive (latest) ignoré : {exc}", flush=True)
-                    if val_res["val_loss"] < best_val_loss:
-                        best_val_loss = val_res["val_loss"]
-                        _save_adapter(model, processor, ckpt_dir / "best_val")
+                    if is_main:
+                        val_res = evaluate_val(model, val_loader, device, liger_ce=liger_ce)
+                        v_ev = {"event": "validation", "time": time.time(), "iteration": opt_step, **val_res}
+                        with prog_file.open("a", encoding="utf-8") as pf:
+                            pf.write(json.dumps(v_ev) + "\n")
+                        print(
+                            f"  🧪 VAL @ step {opt_step:5d} | val_loss={val_res['val_loss']:.4f} | val_acc={val_res['val_acc']*100:.2f}%",
+                            flush=True,
+                        )
+                        _save_adapter(model, processor, ckpt_dir / "latest")
                         if args.mirror_dir is not None:
                             try:
-                                _save_adapter(model, processor, args.mirror_dir / "best_val")
+                                args.mirror_dir.mkdir(parents=True, exist_ok=True)
+                                _save_adapter(model, processor, args.mirror_dir / "latest")
+                                shutil.copy2(prog_file, args.mirror_dir / "progress.jsonl")
                             except Exception as exc:
-                                print(f"  ⚠️ Miroir Drive (best_val) ignoré : {exc}", flush=True)
-                        print(f"  🏆 Nouveau best_val sauvegardé ({best_val_loss:.4f}) !", flush=True)
+                                print(f"  ⚠️ Miroir Drive (latest) ignoré : {exc}", flush=True)
+                        if val_res["val_loss"] < best_val_loss:
+                            best_val_loss = val_res["val_loss"]
+                            _save_adapter(model, processor, ckpt_dir / "best_val")
+                            if args.mirror_dir is not None:
+                                try:
+                                    _save_adapter(model, processor, args.mirror_dir / "best_val")
+                                except Exception as exc:
+                                    print(f"  ⚠️ Miroir Drive (best_val) ignoré : {exc}", flush=True)
+                            print(f"  🏆 Nouveau best_val sauvegardé ({best_val_loss:.4f}) !", flush=True)
+                    if is_ddp:
+                        dist.barrier()
 
-    print(f"\n✅ ENTRAÎNEMENT H100 TERMINÉ ! best_val_loss={best_val_loss:.4f} | durée={(time.perf_counter()-t_start)/60:.1f} min", flush=True)
+    if is_main:
+        print(f"\n✅ ENTRAÎNEMENT TERMINÉ ! best_val_loss={best_val_loss:.4f} | durée={(time.perf_counter()-t_start)/60:.1f} min", flush=True)
+    if is_ddp:
+        dist.destroy_process_group()
     return 0
 
 

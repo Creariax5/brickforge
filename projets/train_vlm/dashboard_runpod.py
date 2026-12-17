@@ -79,15 +79,19 @@ def _collect_gpu_telemetry(runs_root: Path) -> dict:
             timeout=3,
         ).strip()
         if out:
-            parts = [p.strip() for p in out.splitlines()[0].split(",")]
-            if len(parts) >= 7:
-                info["gpu_name"] = parts[0]
-                info["gpu_util_pct"] = float(parts[1])
-                info["vram_used_gb"] = round(float(parts[2]) / 1024.0, 2)
-                info["vram_total_gb"] = round(float(parts[3]) / 1024.0, 1)
-                info["power_w"] = round(float(parts[4]), 1)
-                info["power_limit_w"] = round(float(parts[5]), 0)
-                info["temp_c"] = float(parts[6])
+            rows = [[p.strip() for p in ln.split(",")] for ln in out.splitlines() if ln.strip()]
+            valid_rows = [r for r in rows if len(r) >= 7]
+            if valid_rows:
+                n_g = len(valid_rows)
+                base_name = valid_rows[0][0]
+                info["gpu_name"] = f"{n_g}x {base_name}" if n_g > 1 else base_name
+                info["gpu_count"] = n_g
+                info["gpu_util_pct"] = round(sum(float(r[1]) for r in valid_rows) / n_g, 1)
+                info["vram_used_gb"] = round(sum(float(r[2]) for r in valid_rows) / (n_g * 1024.0), 2)
+                info["vram_total_gb"] = round(float(valid_rows[0][3]) / 1024.0, 1)
+                info["power_w"] = round(sum(float(r[4]) for r in valid_rows), 1)
+                info["power_limit_w"] = round(sum(float(r[5]) for r in valid_rows), 0)
+                info["temp_c"] = max(float(r[6]) for r in valid_rows)
     except Exception:
         pass
 
@@ -154,6 +158,7 @@ def _run_summary(runs_root: Path, run_name: str, gpu_tel: dict, cost_per_hr: flo
         {
             "iter": e.get("iteration", 0),
             "target_iters": e.get("target_iters", 0),
+            "eff_batch": e.get("eff_batch", 8),
             "loss": e.get("train_loss"),
             "acc": e.get("train_token_accuracy"),
             "tps": e.get("processed_tokens_per_second"),

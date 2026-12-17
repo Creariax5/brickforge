@@ -366,8 +366,9 @@
       const etaStr = lastTr && lastTr.eta_s && st === "running"
         ? `ETA ${fmtDur(lastTr.eta_s)} (${fmtFinish(lastTr.eta_s)})`
         : (st === "completed" ? "Terminé" : "—");
-      const exDone = (d.iter || 0) * 8;
-      const exTot = (d.target_iters || 0) * 8;
+      const effB = (lastTr && lastTr.eff_batch) ? lastTr.eff_batch : 8;
+      const exDone = (d.iter || 0) * effB;
+      const exTot = (d.target_iters || 0) * effB;
       document.getElementById("rpHeroMeta").textContent =
         `step ${(d.iter || 0).toLocaleString("fr-FR")} / ${(d.target_iters || 0).toLocaleString("fr-FR")} (${exDone.toLocaleString("fr-FR")} / ${exTot.toLocaleString("fr-FR")} ex.) · écoulé ${fmtDur(lastTr?.elapsed_s || 0)} · ${etaStr}`;
 
