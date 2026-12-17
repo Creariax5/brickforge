@@ -24,11 +24,16 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161513; --panel: #1f1e1b; --sunk: #2a2824; --fg: #ebe8e1; --muted: #a39e93; --line: #36332e;
     --accent: #ee7a45; --accent-fg: #1a1009; --ok: #4cbf6c; --warn: #e6ad3a; --bad: #ec6a5b;
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #161513; --panel: #1f1e1b; --sunk: #2a2824; --fg: #ebe8e1; --muted: #a39e93; --line: #36332e;
+  --accent: #ee7a45; --accent-fg: #1a1009; --ok: #4cbf6c; --warn: #e6ad3a; --bad: #ec6a5b;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -313,3 +318,9 @@ table.data input:hover, table.data input:focus { border-color: var(--line); }
 .pbig img { width: 140px; height: 140px; background: var(--panel); border-radius: 8px; }
 .pbig div { display: grid; gap: 3px; font-size: 13px; }
 .pbig b { font: 600 15px var(--font-mono); }
+
+/* notice étape par étape : pièces de l'étape */
+.stepparts { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; max-height: 220px; overflow: auto; }
+.stepparts li { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+.stepparts .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.chapBtn[aria-pressed="true"] { outline: 2px solid var(--accent, #00b8ff); }

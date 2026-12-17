@@ -6,13 +6,17 @@
 <title>Brick Forge Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
-<link rel="stylesheet" href="/static/style.css?v=11">
-<link rel="stylesheet" href="/static/shell.css?v=29">
+<link rel="stylesheet" href="/static/style.css?v=12">
+<link rel="stylesheet" href="/static/shell.css?v=30">
+<script>try{const t=localStorage.getItem("bf-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
 <div class="app">
   <nav class="nav" aria-label="Navigation">
-    <a class="brand" href="#/">Brick Forge <span>Lab</span></a>
+    <div class="nav-brand-row">
+      <a class="brand" href="#/">Brick Forge <span>Lab</span></a>
+      <button class="theme-btn" id="themeToggle" type="button" title="Basculer mode clair / sombre" aria-label="Basculer mode clair / sombre">🌙</button>
+    </div>
     <a class="navitem" href="#/" data-nav="home">Cahier de recherche</a>
     <a class="navitem" href="#/bac-a-sable" data-nav="sandbox">Bac à sable</a>
     <a class="navitem" href="#/explorateur" data-nav="explorer">Explorateur de sets</a>
@@ -202,7 +206,7 @@
 <script src="/static/i3d.js?v=6" defer></script>
 <script src="/static/fillive.js?v=4" defer></script>
 <script src="/static/trainfill.js?v=4" defer></script>
-<script src="/static/runpod.js?v=2" defer></script>
-<script src="/static/shell.js?v=16" defer></script>
+<script src="/static/runpod.js?v=3" defer></script>
+<script src="/static/shell.js?v=17" defer></script>
 </body>
 </html>

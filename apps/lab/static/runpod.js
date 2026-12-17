@@ -502,4 +502,8 @@
     showPanels(["page-runpod"]);
     await refreshRunpod();
   };
+
+  window.addEventListener("bf-theme-change", () => {
+    if (S.tab === "runpod") refreshRunpod();
+  });
 })();

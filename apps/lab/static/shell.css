@@ -7,6 +7,14 @@ body { display: block; }
   padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
 .nav .brand { font: 700 18px var(--font-display); color: var(--fg); text-decoration: none; padding: 4px 8px 12px; letter-spacing: -0.01em; }
 .nav .brand span { color: var(--accent); }
+.nav-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 8px; }
+.nav-brand-row .brand { padding-bottom: 4px; }
+.theme-btn {
+  width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); cursor: pointer; display: grid; place-items: center;
+  font-size: 14px; padding: 0; flex: none; transition: border-color .15s, background .15s;
+}
+.theme-btn:hover { border-color: var(--accent); background: var(--sunk); }
 .navitem, .navnote, .navsubj { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 7px; color: var(--fg); text-decoration: none; font-size: 13px; }
 .navitem { font-weight: 600; }
 .navitem:hover, .navnote:hover, .navsubj:hover { background: var(--sunk); }

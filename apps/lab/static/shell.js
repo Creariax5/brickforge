@@ -284,9 +284,36 @@ async function updateLive() {
   liveTimer = setTimeout(updateLive, 15000);
 }
 
+// ------------------------------------------------------------------ thème clair / sombre
+
+function initThemeToggle() {
+  const btn = $("#themeToggle");
+  if (!btn) return;
+  const isDark = () => {
+    const t = document.documentElement.dataset.theme;
+    if (t === "dark") return true;
+    if (t === "light") return false;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+  const syncBtn = () => {
+    const d = isDark();
+    btn.textContent = d ? "☀️" : "🌙";
+    btn.title = d ? "Passer en mode clair" : "Passer en mode sombre";
+  };
+  syncBtn();
+  btn.addEventListener("click", () => {
+    const next = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("bf-theme", next); } catch (e) {}
+    syncBtn();
+    window.dispatchEvent(new CustomEvent("bf-theme-change", { detail: { theme: next } }));
+  });
+}
+
 // ------------------------------------------------------------------ démarrage
 
 async function boot() {
+  initThemeToggle();
   // le cahier et les sujets en parallèle ; le catalogue et la 3D ne bloquent pas l'affichage
   const [notes] = await Promise.all([api("/api/journal"), loadSubjects(), initApp()]);
   SH.notes = notes;
