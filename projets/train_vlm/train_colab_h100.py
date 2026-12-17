@@ -227,10 +227,13 @@ def _fused_lm_loss_and_acc(
     liger_ce: Any | None = None,
     chunk_size: int = 256,
     compute_acc: bool = False,
-) -> tuple[torch.Tensor, int, int]:
+    return_per_seq: bool = False,
+):
     """Calcule la cross-entropy + accuracy SANS matérialiser les logits complets [B, T, 248320].
 
     Économise ~3 à 6 Go de VRAM sur Qwen3.5-9B (vocab=248 320), permettant batch_size=2..4 sur L4 22 Go.
+    Si `return_per_seq=True`, renvoie aussi les `(target_ids, correct_flags)` par séquence pour le
+    découpage 3D (`part`, `color`, `conn`, `syntax`).
     """
     base = model.get_base_model() if hasattr(model, "get_base_model") else model
     inner = base.model
@@ -247,7 +250,7 @@ def _fused_lm_loss_and_acc(
     n_tok = int(mask.sum().item())
     if n_tok == 0:
         zero = (hidden.sum() * 0.0)
-        return zero, 0, 0
+        return (zero, 0, 0, []) if return_per_seq else (zero, 0, 0)
 
     flat_h = shift_hidden.view(-1, shift_hidden.size(-1))
     flat_y = shift_labels.view(-1)
@@ -258,26 +261,52 @@ def _fused_lm_loss_and_acc(
     weight = lm_head.weight
     bias = getattr(lm_head, "bias", None)
 
+    def _pack_per_seq(corr_flat: torch.Tensor) -> list[tuple[list[int], list[bool]]]:
+        per_seq: list[tuple[list[int], list[bool]]] = []
+        bsz = shift_labels.size(0)
+        off = 0
+        for b in range(bsz):
+            row_mask = mask[b]
+            nb = int(row_mask.sum().item())
+            if nb > 0:
+                y_list = shift_labels[b][row_mask].detach().cpu().tolist()
+                c_list = corr_flat[off : off + nb].detach().cpu().tolist()
+                per_seq.append((y_list, [bool(x) for x in c_list]))
+                off += nb
+        return per_seq
+
     if liger_ce is not None:
         loss = liger_ce(weight, valid_h.to(weight.dtype), valid_y, bias)
         correct = 0
-        if compute_acc:
+        corr_parts = []
+        if compute_acc or return_per_seq:
             with torch.no_grad():
                 for s in range(0, n_tok, chunk_size):
                     logits_c = torch.nn.functional.linear(valid_h[s : s + chunk_size].to(weight.dtype), weight, bias)
-                    correct += int((logits_c.argmax(dim=-1) == valid_y[s : s + chunk_size]).sum().item())
+                    eq = logits_c.argmax(dim=-1) == valid_y[s : s + chunk_size]
+                    correct += int(eq.sum().item())
+                    if return_per_seq:
+                        corr_parts.append(eq)
+        if return_per_seq:
+            return loss, n_tok, correct, _pack_per_seq(torch.cat(corr_parts, dim=0))
         return loss, n_tok, correct
 
     # Fallback PyTorch chunké (zéro matériel logits complet)
     total_loss = valid_h.new_zeros((), dtype=torch.float32)
     correct = 0
+    corr_parts = []
     for s in range(0, n_tok, chunk_size):
         hc = valid_h[s : s + chunk_size].to(weight.dtype)
         yc = valid_y[s : s + chunk_size]
         logits_c = torch.nn.functional.linear(hc, weight, bias)
         total_loss = total_loss + torch.nn.functional.cross_entropy(logits_c.float(), yc, reduction="sum")
         with torch.no_grad():
-            correct += int((logits_c.argmax(dim=-1) == yc).sum().item())
+            eq = logits_c.argmax(dim=-1) == yc
+            correct += int(eq.sum().item())
+            if return_per_seq:
+                corr_parts.append(eq)
+    if return_per_seq:
+        return total_loss / float(n_tok), n_tok, correct, _pack_per_seq(torch.cat(corr_parts, dim=0))
     return total_loss / float(n_tok), n_tok, correct
 
 
@@ -288,28 +317,59 @@ def evaluate_val(
     device: torch.device,
     max_batches: int = 40,
     liger_ce: Any | None = None,
+    tokenizer: Any | None = None,
 ) -> dict[str, float]:
     model.eval()
     tot_loss = 0.0
     tot_correct = 0
     tot_tokens = 0
+    all_cats: list[str] = []
+    all_corr: list[bool] = []
+    classify_fn = None
+    agg_fn = None
+    if tokenizer is not None:
+        try:
+            from metriques_3d import aggregate_3d_token_metrics, classify_token_ids
+            classify_fn, agg_fn = classify_token_ids, aggregate_3d_token_metrics
+        except ImportError:
+            try:
+                from projets.train_vlm.metriques_3d import aggregate_3d_token_metrics, classify_token_ids
+                classify_fn, agg_fn = classify_token_ids, aggregate_3d_token_metrics
+            except ImportError:
+                pass
+
     for b_idx, batch in enumerate(val_loader):
         if b_idx >= max_batches:
             break
         batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
         with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-            loss, n_tok, n_corr = _fused_lm_loss_and_acc(model, batch, liger_ce=liger_ce, compute_acc=True)
+            if classify_fn is not None:
+                loss, n_tok, n_corr, per_seq = _fused_lm_loss_and_acc(
+                    model, batch, liger_ce=liger_ce, compute_acc=True, return_per_seq=True
+                )
+            else:
+                loss, n_tok, n_corr = _fused_lm_loss_and_acc(model, batch, liger_ce=liger_ce, compute_acc=True)
+                per_seq = []
         if n_tok > 0:
             tot_correct += n_corr
             tot_tokens += n_tok
             tot_loss += float(loss.item()) * n_tok
+            if classify_fn is not None:
+                for y_ids, c_flags in per_seq:
+                    cats = classify_fn(tokenizer, y_ids)
+                    all_cats.extend(cats)
+                    all_corr.extend(c_flags)
     model.train()
     if tot_tokens == 0:
         return {"val_loss": 99.0, "val_acc": 0.0}
-    return {
+    res: dict[str, float] = {
         "val_loss": round(tot_loss / tot_tokens, 4),
         "val_acc": round(tot_correct / tot_tokens, 4),
     }
+    if agg_fn is not None and all_cats:
+        res.update(agg_fn(all_cats, all_corr))
+        res["val_loss"] = round(tot_loss / tot_tokens, 4)
+    return res
 
 
 def _save_adapter(model: Any, processor: Any, dst_dir: Path) -> None:
@@ -640,12 +700,23 @@ def main() -> int:
 
                 if opt_step % args.eval_every == 0 or opt_step == total_opt_steps:
                     if is_main:
-                        val_res = evaluate_val(model, val_loader, device, liger_ce=liger_ce)
+                        val_res = evaluate_val(
+                            model, val_loader, device, liger_ce=liger_ce, tokenizer=processor.tokenizer
+                        )
                         v_ev = {"event": "validation", "time": time.time(), "iteration": opt_step, **val_res}
                         with prog_file.open("a", encoding="utf-8") as pf:
                             pf.write(json.dumps(v_ev) + "\n")
+                        d3_str = ""
+                        if "val_acc_3d" in val_res:
+                            d3_str = (
+                                f" | 3D={val_res['val_acc_3d']*100:.1f}% "
+                                f"(piece={val_res.get('val_acc_part',0)*100:.1f}%, "
+                                f"coul={val_res.get('val_acc_color',0)*100:.1f}%, "
+                                f"conn={val_res.get('val_acc_conn',0)*100:.1f}%, "
+                                f"syn={val_res.get('val_acc_syntax',0)*100:.1f}%)"
+                            )
                         print(
-                            f"  🧪 VAL @ step {opt_step:5d} | val_loss={val_res['val_loss']:.4f} | val_acc={val_res['val_acc']*100:.2f}%",
+                            f"  🧪 VAL @ step {opt_step:5d} | val_loss={val_res['val_loss']:.4f} | val_acc={val_res['val_acc']*100:.2f}%{d3_str}",
                             flush=True,
                         )
                         _save_adapter(model, processor, ckpt_dir / "latest")
