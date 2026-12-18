@@ -662,8 +662,9 @@ class BrickFormer3D(nn.Module):
 def _order_tree_bottom_up(g: bn_graph.Graph, seed: int) -> tuple[Tree, np.ndarray] | None:
     """Tire un arbre couvrant BFS dans le repère canonique racine (`mats[0] == I_4`), 100 % aligné avec `IncrementalBrickValidator`."""
     try:
-        tree = bn_graph.sample_tree(g, method="bfs", seed=seed)
-        if len(tree.parts) != len(g.part_ids) or len(tree.edges) != len(tree.parts) - 1:
+        # En bricknet.graph.sample_tree(..., method="bfs"), `seed` est l'index du nœud racine (None = auto) !
+        tree = bn_graph.sample_tree(g, method="bfs", seed=None)
+        if len(tree.parts) < 10 or len(tree.edges) != len(tree.parts) - 1:
             return None
         g_ord = bn_graph.tree_to_graph(tree)
         mats = np.asarray(bn_graph.decode_graph(g_ord), dtype=np.float64)
