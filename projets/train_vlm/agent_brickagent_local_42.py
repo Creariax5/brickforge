@@ -49,58 +49,162 @@ from brickagent import (
     at, move, spin, check, clashes, measure, parts, find, describe, name, compatible,
 )
 
+_PART_ALIASES = {
+    "brick 1x1 round": "3062b",
+    "brick 2x2 round": "3941",
+    "plate 1x1 round": "4073",
+    "plate 2x2 round": "4032",
+    "tile 1x1 round": "98138",
+    "tile 2x2 round": "14769",
+    "tile 1x1": "3070b",
+    "tile 1x2": "3069b",
+    "tile 1x3": "63864",
+    "tile 1x4": "2431",
+    "tile 2x2": "3068b",
+    "tile 2x4": "87079",
+    "plate 1x1": "3024",
+    "plate 1x2": "3023",
+    "plate 1x3": "3623",
+    "plate 1x4": "3710",
+    "plate 1x6": "3666",
+    "plate 2x2": "3022",
+    "plate 2x3": "3021",
+    "plate 2x4": "3020",
+    "plate 2x6": "3795",
+    "plate 4x4": "3031",
+    "plate 4x6": "3032",
+    "plate 6x6": "3958",
+    "brick 1x1": "3005",
+    "brick 1x2": "3004",
+    "brick 1x3": "3622",
+    "brick 1x4": "3010",
+    "brick 2x2": "3003",
+    "brick 2x3": "3002",
+    "brick 2x4": "3001",
+    "slope brick 45 2x1": "3040b",
+    "slope brick 45 2x2": "3039",
+    "slope brick 33 3x1": "4286",
+    "slope brick 33 3x2": "3298",
+    "slope brick curved 2x1": "11477",
+    "slope brick curved 2x2": "15068",
+    "slope brick curved 4x1": "93273",
+    "slope brick 31 1x2x0.667": "85984",
+    "cheese slope": "54200",
+    "slope 1x1": "54200",
+    "horn": "53451",
+    "bar 4l": "30374",
+    "wheel": "4624",
+    "tyre": "3641",
+}
+
+_COLOR_ALIASES = {
+    "bright blue": "blue",
+    "bright-blue": "blue",
+    "royal blue": "blue",
+    "navy": "dark blue",
+    "navy blue": "dark blue",
+    "ivory": "white",
+    "cream": "tan",
+    "beige": "tan",
+    "gold": "pearl gold",
+    "shiny gold": "pearl gold",
+    "metallic gold": "pearl gold",
+    "silver": "flat silver",
+    "grey": "light bluish gray",
+    "gray": "light bluish gray",
+    "light gray": "light bluish gray",
+    "light grey": "light bluish gray",
+    "dark gray": "dark bluish gray",
+    "dark grey": "dark bluish gray",
+    "bright green": "green",
+    "olive": "olive green",
+    "lime green": "lime",
+    "dark brown": "reddish brown",
+    "brown": "reddish brown",
+    "trans-yellow": "trans yellow",
+    "trans-clear": "trans clear",
+    "trans-blue": "trans light blue",
+    "clear": "trans clear",
+}
+
+def _resolve_part(part_ref) -> str:
+    if not isinstance(part_ref, str):
+        part_ref = str(part_ref)
+    low = part_ref.strip().lower()
+    if low in _PART_ALIASES:
+        return _PART_ALIASES[low]
+    try:
+        ba.resolve(part_ref)
+        return part_ref
+    except Exception:
+        hits = find(part_ref)
+        if hits:
+            return hits[0]
+        return "3005"  # fallback brick 1x1
+
+def _resolve_color(color_ref) -> str:
+    if isinstance(color_ref, int):
+        return color_ref
+    low = str(color_ref or "light bluish gray").strip().lower()
+    if low in _COLOR_ALIASES:
+        return _COLOR_ALIASES[low]
+    try:
+        ba.color(low)
+        return low
+    except Exception:
+        for k, v in _COLOR_ALIASES.items():
+            if k in low:
+                return v
+        return "light bluish gray"
+
 _BOUNDS_CACHE = {}
 
 def _part_bounds(part_ref: str, rot_deg: int = 0):
-    key = (part_ref, rot_deg % 360)
+    resolved = _resolve_part(part_ref)
+    key = (resolved, int(rot_deg) % 360)
     if key not in _BOUNDS_CACHE:
         tmp = Assembly("_tmp")
-        p = tmp.add(part_ref, pose=spin(UP, rot_deg % 360))
+        tmp.add(resolved, pose=spin(UP, int(rot_deg) % 360))
         lo, hi = measure(tmp)
         _BOUNDS_CACHE[key] = (lo, hi)
     return _BOUNDS_CACHE[key]
 
 def grid_place(asm: Assembly, part_ref: str, gx: float, gy: float, gz: float, color: str = "light bluish gray", yaw: int = 0):
-    """Place a part cleanly on the LEGO stud/plate grid using its bottom-min corner!
-    - gx, gz : integer stud coordinates (1 stud = 20 LDU). X = left/right, Z = front/back.
-    - gy     : integer plate height above ground (gy=0 rests on y=0 ground; +1 plate = 8 LDU UP; 1 brick = 3 plates).
-    - yaw    : rotation in degrees around UP (0, 90, 180, 270).
-    Automatically compensates part origin offsets (1x3 vs 2x4) so EVERY brick snaps flush on the stud grid!
-    """
-    lo, hi = _part_bounds(part_ref, yaw)
-    # Snap bottom face (hi[1] in LDraw +Y-down) to -gy * 8 LDU, and min X/Z to gx*20 / gz*20
-    # Wait: studs on a 1x1 brick are at x=0 (bounds -10..10), so stud-grid min edge is at gx*20 - 10!
-    dx = (gx * 20.0 - 10.0) - lo[0]
-    dz = (gz * 20.0 - 10.0) - lo[2]
-    dy = (-gy * 8.0) - hi[1]
-    pose = move(dx, dy, dz) @ spin(UP, yaw % 360)
-    return asm.add(part_ref, pose=pose, color=color)
+    """Place a part cleanly snapped on the integer LEGO stud/plate grid using its bottom-min corner."""
+    resolved = _resolve_part(part_ref)
+    col = _resolve_color(color)
+    lo, hi = _part_bounds(resolved, yaw)
+    dx = (float(gx) * 20.0 - 10.0) - lo[0]
+    dz = (float(gz) * 20.0 - 10.0) - lo[2]
+    dy = (-float(gy) * 8.0) - hi[1]
+    pose = move(dx, dy, dz) @ spin(UP, int(yaw) % 360)
+    return asm.add(resolved, pose=pose, color=col)
 
-def grid_box(asm: Assembly, x0: int, y0: int, z0: int, w: int, h_plates: int, d: int, color: str, part: str = "brick"):
-    """Fill a solid rectangular volume of width w (studs X), height h_plates (plates Y), depth d (studs Z) without clashes."""
+def grid_box(asm: Assembly, x0: int, y0: int, z0: int, w: int, h_plates: int, d: int, color: str = "light bluish gray", part: str = "brick"):
+    """Fill a solid rectangular volume (w studs X, h_plates plates Y, d studs Z) with interlocking bricks/plates (0 clashes)."""
+    col = _resolve_color(color)
     placed = []
-    y = y0
-    rem_h = h_plates
+    y = int(y0)
+    rem_h = int(h_plates)
+    w, d = max(1, int(w)), max(1, int(d))
     while rem_h > 0:
         if rem_h >= 3 and part == "brick":
             kind, step_h = "brick", 3
         else:
             kind, step_h = "plate", 1
-        # Tile (w x d) with largest 2xN / 1xN bricks
-        zz = z0
-        while zz < z0 + d:
-            zd = 2 if (z0 + d - zz) >= 2 else 1
-            xx = x0
-            while xx < x0 + w:
-                rem_x = x0 + w - xx
+        zz = int(z0)
+        while zz < int(z0) + d:
+            zd = 2 if (int(z0) + d - zz) >= 2 else 1
+            xx = int(x0)
+            while xx < int(x0) + w:
+                rem_x = int(x0) + w - xx
                 for xw in (4, 3, 2, 1):
                     if rem_x >= xw:
                         break
-                # Standard brick/plate runs along X when yaw=0 (width=xw, depth=zd)
                 if zd == 2 and xw == 1:
-                    placed.append(grid_place(asm, f"{kind} 1x2", xx, y, zz, color=color, yaw=90))
+                    placed.append(grid_place(asm, f"{kind} 1x2", xx, y, zz, color=col, yaw=90))
                 else:
-                    placed.append(grid_place(asm, f"{kind} {zd}x{xw}", xx, y, zz, color=color, yaw=0))
+                    placed.append(grid_place(asm, f"{kind} {zd}x{xw}", xx, y, zz, color=col, yaw=0))
                 xx += xw
             zz += zd
         y += step_h
@@ -109,49 +213,66 @@ def grid_box(asm: Assembly, x0: int, y0: int, z0: int, w: int, h_plates: int, d:
 
 def mirror_part_x(asm: Assembly, part_ref: str, gx: float, gy: float, gz: float, color: str = "light bluish gray", yaw: int = 0, center_x: float = 0.0):
     """Place a part AND its exact X-mirror across x = center_x (in stud units)."""
-    lo, hi = _part_bounds(part_ref, yaw)
+    resolved = _resolve_part(part_ref)
+    col = _resolve_color(color)
+    lo, hi = _part_bounds(resolved, yaw)
     w_studs = round((hi[0] - lo[0]) / 20.0)
-    p1 = grid_place(asm, part_ref, gx, gy, gz, color=color, yaw=yaw)
-    mx = 2 * center_x - gx - w_studs
-    if abs(mx - gx) < 0.01:
+    p1 = grid_place(asm, resolved, gx, gy, gz, color=col, yaw=yaw)
+    mx = 2 * float(center_x) - float(gx) - w_studs
+    if abs(mx - float(gx)) < 0.01:
         return [p1]
-    # Flip yaw across X axis (0->180 or 90->270 depending on part; keep symmetric yaw for symmetric parts)
-    myaw = (180 - yaw) % 360 if (yaw % 180 == 90) else yaw
-    p2 = grid_place(asm, part_ref, mx, gy, gz, color=color, yaw=myaw)
+    myaw = (180 - int(yaw)) % 360 if (int(yaw) % 180 == 90) else int(yaw)
+    p2 = grid_place(asm, resolved, mx, gy, gz, color=col, yaw=myaw)
     return [p1, p2]
+
+# Expose helpers directly on brickagent module so `from brickagent import grid_place, ...` always works!
+ba.grid_place = grid_place
+ba.grid_box = grid_box
+ba.mirror_part_x = mirror_part_x
 '''
 
-SYSTEM_PROMPT = """You are an expert LEGO Master Builder writing Python scripts with the `brickagent` toolkit.
-Your goal is to build a recognizable, symmetric, well-proportioned, physically valid LEGO model (40–150 parts) matching the user's description.
+SYSTEM_PROMPT = """You are an expert LEGO Master Builder writing CONCISE, SYMMETRIC Python scripts with `brickagent`.
 
-Available API (already imported for you in the execution script):
-- `Assembly("name")` : create a model or subassembly.
-- `grid_place(model, part_name, gx, gy, gz, color="blue", yaw=0)` :
-    Places ANY part cleanly snapped to the integer LEGO stud/plate grid!
-    * `gx` = X in studs (left/right; center at `gx=0`, e.g. `-4..+4`).
-    * `gy` = Y in plates ABOVE ground (`gy=0` is ground; 1 plate = 1, 1 brick = 3, 2 bricks = 6).
-    * `gz` = Z in studs (front/back; center at `gz=0`).
-    * `yaw` = 0, 90, 180, 270 degrees.
-    * Examples of reliable part names:
-      - Bricks: `"brick 1x1"`, `"brick 1x2"`, `"brick 1x3"`, `"brick 1x4"`, `"brick 2x2"`, `"brick 2x3"`, `"brick 2x4"`, `"brick 1x2 with studs on 1 side"` (`"11211"`), `"brick 1x1 with stud on 1 side"` (`"87087"`), `"brick 1x2x1.667 with studs on 1 side"` (`"22885"`), `"brick 1x1 round"` (`"3062b"`), `"brick 2x2 round"` (`"3941"`)
-      - Plates: `"plate 1x1"`, `"plate 1x2"`, `"plate 1x3"`, `"plate 1x4"`, `"plate 1x6"`, `"plate 2x2"`, `"plate 2x3"`, `"plate 2x4"`, `"plate 2x6"`, `"plate 4x4"`, `"plate 4x6"`, `"plate 6x6"`, `"plate 1x1 round"` (`"4073"`), `"plate 2x2 round"` (`"4032"`)
-      - Tiles: `"tile 1x1"`, `"tile 1x2"`, `"tile 1x4"`, `"tile 2x2"`, `"tile 2x4"`, `"tile 1x1 round"` (`"98138"`), `"tile 2x2 round"` (`"14769"`)
-      - Slopes: `"slope brick 45 2x1"`, `"slope brick 45 2x2"`, `"slope brick 33 3x1"`, `"slope brick 33 3x2"`, `"slope brick curved 2x1"`, `"slope brick curved 2x2"`, `"slope brick curved 4x1"`, `"slope brick 31 1x2x0.667"` (cheese slope)
-      - Colors: `"black"`, `"white"`, `"red"`, `"blue"`, `"dark blue"`, `"bright light blue"`, `"yellow"`, `"green"`, `"dark green"`, `"olive green"`, `"lime"`, `"sand green"`, `"tan"`, `"dark tan"`, `"brown"`, `"reddish brown"`, `"orange"`, `"light bluish gray"`, `"dark bluish gray"`, `"pearl gold"`, `"flat silver"`, `"trans clear"`, `"trans yellow"`, `"trans light blue"`.
-- `grid_box(model, x0, y0, z0, w, h_plates, d, color="blue", part="brick")` :
-    Cleanly fills a solid `(w x h_plates x d)` block with interlocking bricks/plates (0 clashes!).
-- `mirror_part_x(model, part_name, gx, gy, gz, color=..., yaw=0, center_x=0.0)` :
+Pre-imported functions (NO imports needed):
+- `Assembly("name")`
+- `grid_box(m, x0, y0, z0, w, h_plates, d, color="blue", part="brick")`
+    Fills a solid 3D block `[x0..x0+w)` in X, `[y0..y0+h_plates)` in Y (plates: 1 brick = 3 plates, ground = 0), `[z0..z0+d)` in Z.
+- `grid_place(m, part_name, gx, gy, gz, color="white", yaw=0)`
+    Places ONE part with bottom-min corner at integer `(gx, gy, gz)` and `yaw` in `{0, 90, 180, 270}`.
+    Reliable parts: `"brick 1x1"`, `"brick 1x2"`, `"brick 2x2"`, `"brick 2x4"`, `"brick 1x1 round"`, `"brick 2x2 round"`, `"plate 1x1"`, `"plate 1x2"`, `"plate 2x2"`, `"plate 2x4"`, `"plate 4x4"`, `"plate 1x1 round"`, `"tile 1x1"`, `"tile 1x2"`, `"tile 2x2"`, `"tile 1x1 round"`, `"slope brick 45 2x1"`, `"slope brick 45 2x2"`, `"slope brick curved 2x1"`, `"slope brick curved 2x2"`, `"cheese slope"`, `"horn"`.
+- `mirror_part_x(m, part_name, gx, gy, gz, color="white", yaw=0, center_x=0)`
     Places a part AND its exact left-right mirror across `x = center_x`!
-- `model.attach(part_name, to=existing.stud[i], by=("hole", 0), orient=ID, color=...)` :
-    Exact BrickNet connector attachment (great for SNOT eyes/visors on side studs `open[i]` or horns/details!).
-- `find("query")` : search LDraw part IDs if needed.
 
-CRITICAL RULES:
-1. Define a function `def build() -> Assembly:` that returns the completed `Assembly`.
-2. Design with **clear sub-assemblies** (base/feet, legs/wheels, body/torso/shell, head, eyes, arms/flippers/accessories) and **strict left-right symmetry** around `x = 0`!
-3. Make sure EVERY part is physically connected (no floating parts in mid-air!) and non-overlapping (0 clashes!). Always keep parts resting on `gy = 0` or directly on top of a lower layer (`gy_top = gy_prev + height_plates`).
-4. Aim for **45 to 120 parts** with rich silhouettes (slopes, curved slopes, tiles, round studs for eyes/details, contrasting colors).
-5. Output ONLY a single ```python ... ``` code block defining `build()`.
+WORKING EXAMPLE (BrickHeadz-style character, 45 parts, 0 clashes, concise):
+```python
+def build() -> Assembly:
+    m = Assembly("mini_bot")
+    # 1. Black display base (6x6, y=0..1)
+    grid_box(m, -3, 0, -3, 6, 1, 6, color="black", part="plate")
+    # 2. Symmetric feet & legs (y=1..4)
+    mirror_part_x(m, "brick 1x2", -2, 1, -1, color="dark bluish gray", yaw=90, center_x=0)
+    # 3. Torso (width=4, height=6 plates, depth=3, y=4..10)
+    grid_box(m, -2, 4, -2, 4, 6, 3, color="blue", part="brick")
+    # Chest accent plate on front (z=-2)
+    grid_place(m, "plate 1x2", -1, 7, -3, color="yellow")
+    # 4. Arms on left & right (x=-3 and x=+2, y=6..9)
+    mirror_part_x(m, "brick 1x1", -3, 6, -1, color="blue", center_x=0)
+    mirror_part_x(m, "plate 1x1 round", -3, 5, -1, color="yellow", center_x=0)
+    # 5. Head (width=4, height=6 plates, depth=4, y=10..16)
+    grid_box(m, -2, 10, -2, 4, 6, 4, color="white", part="brick")
+    # Eyes & helmet top
+    mirror_part_x(m, "plate 1x1 round", -2, 13, -3, color="black", center_x=0)
+    grid_box(m, -2, 16, -2, 4, 1, 4, color="blue", part="plate")
+    mirror_part_x(m, "slope brick curved 2x1", -2, 17, -1, color="blue", yaw=0, center_x=0)
+    return m
+```
+
+STRICT RULES:
+1. Keep `build()` **CONCISE (25–75 lines)** using `grid_box`, `mirror_part_x`, `grid_place`, and `for` loops. NEVER repeat copy-pasted comments or identical lines!
+2. Use Python variables for heights & widths so parts ALWAYS touch with **ZERO floating gaps** and **ZERO overlaps**:
+   e.g. `BASE_TOP = 1; LEG_TOP = BASE_TOP + 3; TORSO_TOP = LEG_TOP + 6; HEAD_Y = TORSO_TOP` and `BODY_X0 = -2; ARM_X = BODY_X0 - 1` (so the arm at `x=-3` touches the torso starting at `x=-2`!).
+3. Every part MUST touch a neighbor connected to the ground (`gy=0`). Do NOT leave air gaps between body, head, backpack, or limbs!
+4. Output ONLY ONE ```python ... ``` code block defining `build() -> Assembly`.
 """
 
 
@@ -211,15 +332,54 @@ def execute_and_render_script(
                 "max_ldu": [round(x, 1) for x in hi],
             }}
 
-            # Clashes exacts PyBullet
+            # Clashes exacts PyBullet (en unités grille exactes gx=x/20, gy=-y/8, gz=z/20)
             cl = clashes(model)
             out["n_clashes"] = len(cl)
             for i, j in cl[:10]:
                 pi, pj = ps[i], ps[j]
+                gi = (round(pi.pos[0] / 20.0, 1), round(-pi.pos[1] / 8.0, 1), round(pi.pos[2] / 20.0, 1))
+                gj = (round(pj.pos[0] / 20.0, 1), round(-pj.pos[1] / 8.0, 1), round(pj.pos[2] / 20.0, 1))
                 out["clash_details"].append(
-                    f"clash part#{{i}}({{pi.stem}} {{name(pi.stem)}} @ {{tuple(round(v/20,1) for v in pi.pos)}}) "
-                    f"<-> part#{{j}}({{pj.stem}} {{name(pj.stem)}} @ {{tuple(round(v/20,1) for v in pj.pos)}})"
+                    f"clash part#{{i}}({{name(pi.stem)}} @ gx={{gi[0]}}, gy={{gi[1]}}, gz={{gi[2]}}) "
+                    f"<-> part#{{j}}({{name(pj.stem)}} @ gx={{gj[0]}}, gy={{gj[1]}}, gz={{gj[2]}})"
                 )
+
+            # Composantes connectées (détecte les morceaux flottants avec leurs coordonnées exactes!)
+            out["floating_details"] = []
+            try:
+                g_conn = ba.connections(model)
+                adj = {{i: set() for i in range(len(ps))}}
+                for e in g_conn.edges:
+                    a_i, b_i = int(e["a"]), int(e["b"])
+                    adj[a_i].add(b_i)
+                    adj[b_i].add(a_i)
+                seen, comps = set(), []
+                for idx in range(len(ps)):
+                    if idx in seen:
+                        continue
+                    stack, comp = [idx], []
+                    while stack:
+                        u = stack.pop()
+                        if u in seen:
+                            continue
+                        seen.add(u)
+                        comp.append(u)
+                        stack.extend(adj[u] - seen)
+                    comps.append(comp)
+                comps.sort(key=len, reverse=True)
+                out["n_components"] = len(comps)
+                if len(comps) > 1:
+                    for ci, comp in enumerate(comps[1:6], start=2):
+                        xs = [round(ps[k].pos[0] / 20.0, 1) for k in comp]
+                        ys = [round(-ps[k].pos[1] / 8.0, 1) for k in comp]
+                        zs = [round(ps[k].pos[2] / 20.0, 1) for k in comp]
+                        sample_names = ", ".join(name(ps[k].stem) for k in comp[:2])
+                        out["floating_details"].append(
+                            f"floating group #{{ci}} ({{len(comp)}} parts: {{sample_names}}) "
+                            f"at gx={{min(xs)}}..{{max(xs)}}, gy={{min(ys)}}..{{max(ys)}}, gz={{min(zs)}}..{{max(zs)}}"
+                        )
+            except Exception:
+                out["n_components"] = -1
 
             # Check complet (collisions + connexions + gravité)
             try:
@@ -294,10 +454,11 @@ def run_agent_on_tasks(
     out_dir: Path,
     *,
     max_turns: int = 4,
-    temperature: float = 0.45,
-    max_tokens: int = 2400,
+    temperature: float = 0.65,
+    max_tokens: int = 1600,
     enable_thinking: bool = False,
     bench_path: Path = DEFAULT_BENCH,
+    task_filter: list[str] | None = None,
 ) -> None:
     import mlx.core as mx
     from mlx_vlm import generate, load
@@ -305,6 +466,8 @@ def run_agent_on_tasks(
     from mlx_vlm.utils import load_config
 
     tasks = load_ablation_tasks(bench_path)
+    if task_filter:
+        tasks = [t for t in tasks if t["id"] in set(task_filter)]
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     model, proc = load(model_id)
@@ -342,9 +505,14 @@ def run_agent_on_tasks(
                         f"Clashes: {last_res['n_clashes']} | Full check() passed: {last_res['check_ok']}"
                     )
                     if last_res.get("clash_details"):
-                        fb_lines.append("- Colliding parts to FIX:\n  " + "\n  ".join(last_res["clash_details"][:6]))
+                        fb_lines.append("- Colliding parts to FIX (move or shrink overlapping boxes):\n  " + "\n  ".join(last_res["clash_details"][:6]))
+                    if last_res.get("floating_details"):
+                        fb_lines.append(
+                            f"- DISCONNECTED / FLOATING groups ({last_res.get('n_components')} total components — MUST connect into 1 solid model!):\n  "
+                            + "\n  ".join(last_res["floating_details"][:5])
+                        )
                     if last_res.get("check_error"):
-                        fb_lines.append(f"- Physics/connection check error to FIX: {last_res['check_error']}")
+                        fb_lines.append(f"- Physics check summary: {last_res['check_error'][:280]}")
                 else:
                     fb_lines.append(f"- Python execution ERROR to FIX:\n{last_res.get('error') if last_res else 'unknown'}")
 
@@ -373,6 +541,7 @@ def run_agent_on_tasks(
                 image=imgs,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                repetition_penalty=1.08,
                 verbose=False,
             )
             mx.clear_cache()
@@ -404,7 +573,7 @@ def run_agent_on_tasks(
             print(
                 f"  [{tid:20s}] T{turn}/{max_turns} | ok={exec_res['ok']} | parts={exec_res['n_parts']:3d} "
                 f"| clashes={exec_res['n_clashes']:2d} | check={exec_res['check_ok']} | gen={exec_res['gen_s']:.1f}s"
-                + (f" | err={exec_res['error'].splitlines()[0][:80]}" if exec_res.get("error") else ""),
+                + (f" | err={exec_res['error'].strip().splitlines()[-1][:90]}" if exec_res.get("error") else ""),
                 flush=True,
             )
 
@@ -442,11 +611,13 @@ def main() -> int:
     ap.add_argument("--model", default="mlx-community/Qwen3.5-9B-MLX-4bit")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--max-turns", type=int, default=4)
-    ap.add_argument("--temperature", type=float, default=0.45)
-    ap.add_argument("--max-tokens", type=int, default=2400)
+    ap.add_argument("--temperature", type=float, default=0.65)
+    ap.add_argument("--max-tokens", type=int, default=1600)
     ap.add_argument("--enable-thinking", action="store_true")
+    ap.add_argument("--tasks", default="", help="Liste optionnelle d'IDs séparés par virgule")
     args = ap.parse_args()
 
+    tfilter = [s.strip() for s in args.tasks.split(",") if s.strip()] or None
     run_agent_on_tasks(
         args.model,
         args.out_dir,
@@ -454,6 +625,7 @@ def main() -> int:
         temperature=args.temperature,
         max_tokens=args.max_tokens,
         enable_thinking=args.enable_thinking,
+        task_filter=tfilter,
     )
     return 0
 

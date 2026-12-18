@@ -81,13 +81,22 @@ def run_ablation_eval(
     if include_astra and DEFAULT_ASTRA.exists():
         sys_dirs["astra_63_text"] = DEFAULT_ASTRA
 
-    # Vérifie les mosaïques disponibles par tâche
+    # Vérifie les mosaïques disponibles par tâche (ignore les candidats crashés à 0 pièce !)
     by_task: dict[str, dict[str, Path]] = {}
+    empty_tasks: dict[str, list[str]] = {}
     for tid in [t["id"] for t in tasks]:
         for sname, sdir in sys_dirs.items():
             mos = sdir / tid / "mosaic.png"
+            meta_f = sdir / tid / "meta.json"
+            if meta_f.exists():
+                md = json.loads(meta_f.read_text(encoding="utf-8"))
+                if int(md.get("n_parts", 0)) < 2:
+                    empty_tasks.setdefault(sname, []).append(tid)
+                    continue
             if mos.exists():
                 by_task.setdefault(tid, {})[sname] = mos
+    if empty_tasks:
+        print(f"[ABLATION #41] ⚠️ Candidats vides/crashés exclus des duels (0 pièce) : {empty_tasks}", flush=True)
 
     valid_tasks = [tid for tid in [t["id"] for t in tasks] if len(by_task.get(tid, {})) >= 2]
     print(f"[ABLATION #41] Systèmes={list(sys_dirs.keys())} | Tâches arbitrables={len(valid_tasks)}/{len(tasks)}", flush=True)
