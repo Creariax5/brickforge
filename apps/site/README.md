@@ -35,11 +35,11 @@ L'aperçu en briques (`src/lib/briques.ts`) est une illustration calculée dans 
 
 ## Mise en ligne
 
-`deploy/site/` construit le site et le sert avec nginx derrière Traefik, protégé par un mot de passe.
+`deploy/site/` construit le site et le sert avec nginx derrière Traefik.
 
 ```bash
 cd deploy/site && cp .env.example .env    # remplir, chmod 600
 docker compose up -d --build
 ```
 
-À l'ouverture : retirer le mot de passe (middleware `buildat-acces`). `www.buildat.fr` renvoie déjà vers `buildat.fr`.
+Le site est public, mais `noindex` tant que `OUVERT` vaut `false`. `www.buildat.fr` renvoie vers `buildat.fr`.

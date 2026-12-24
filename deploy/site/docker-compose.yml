@@ -1,4 +1,4 @@
-# Site BuilDat, version de test protégée par mot de passe.
+# Site BuilDat, ouvert à tous. Caché de Google tant que OUVERT vaut false (apps/site/src/config.ts).
 #   cd deploy/site && cp .env.example .env   (remplir, chmod 600)
 #   docker compose up -d --build
 # Même schéma que nos autres apps : Traefik (réseau claudeforge-public) et certificat Let's Encrypt.
@@ -15,14 +15,12 @@ services:
       traefik.docker.network: claudeforge-public
       traefik.http.middlewares.buildat-https.redirectscheme.scheme: https
       traefik.http.middlewares.buildat-https.redirectscheme.permanent: "true"
-      traefik.http.middlewares.buildat-acces.basicauth.users: ${BUILDAT_ACCES:?voir .env.example}
       traefik.http.routers.buildat-http.rule: Host(`${BUILDAT_DOMAINE:?voir .env.example}`) || Host(`www.${BUILDAT_DOMAINE}`)
       traefik.http.routers.buildat-http.entrypoints: web
       traefik.http.routers.buildat-http.middlewares: buildat-https
       traefik.http.routers.buildat.rule: Host(`${BUILDAT_DOMAINE}`)
       traefik.http.routers.buildat.entrypoints: websecure
       traefik.http.routers.buildat.tls.certresolver: letsencrypt
-      traefik.http.routers.buildat.middlewares: buildat-acces
       # www.buildat.fr renvoie vers buildat.fr : une seule adresse pour Google
       traefik.http.middlewares.buildat-sans-www.redirectregex.regex: ^https://www\.(.*)
       traefik.http.middlewares.buildat-sans-www.redirectregex.replacement: https://$${1}
