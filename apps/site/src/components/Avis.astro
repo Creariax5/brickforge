@@ -1,0 +1,13 @@
+---
+const freins = ['Le prix', 'Le délai', 'Je ne suis pas sûr que ce soit ressemblant', 'Je ne connais pas encore la marque', 'Je regardais, c’est tout'];
+const prix = ['Moins de 40 €', '40 à 59 €', '60 à 79 €', '80 à 99 €', '100 € ou plus'];
+---
+<div class="avis">
+  <h2 class="bd-titre-2">Pas convaincu ? Dis-nous pourquoi, en deux clics</h2>
+  <form id="form-avis">
+    <fieldset><legend>Qu’est-ce qui te retient ?</legend><div class="choix-ligne">{freins.map(f => <label class="bd-choix"><input type="radio" name="frein" value={f}><span>{f}</span></label>)}</div></fieldset>
+    <fieldset id="avis-prix" hidden><legend>Quel prix te semblerait juste pour la taille S, environ 300 pièces ?</legend><div class="choix-ligne">{prix.map(p => <label class="bd-choix"><input type="radio" name="juste" value={p}><span>{p}</span></label>)}</div>
+      <p style="margin-top:16px"><button class="bd-bouton bd-bouton--second" id="avis-envoi" disabled>Envoyer</button></p></fieldset>
+  </form>
+  <p id="avis-merci" role="status" style="margin-top:16px" hidden>Merci, ça nous aide vraiment.</p>
+</div>

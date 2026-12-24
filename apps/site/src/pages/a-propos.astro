@@ -1,0 +1,19 @@
+---
+import Av from '../components/Av.astro';
+import Fin from '../components/Fin.astro';
+import { EQUIPE, NOM } from '../config';
+import Page from '../layouts/Page.astro';
+---
+<Page titre="Qui sommes-nous ?" description="L’équipe d’étudiants d’Epitech Nice qui transforme tes photos en kits de briques.">
+  <section class="bd-section tete-page"><h1 class="bd-affiche">Des étudiants niçois et beaucoup de briques</h1><p class="bd-chapeau">{NOM} est né à Epitech Nice, dans le cadre de notre projet de fin d’études.</p></section>
+  <section class="bd-section">
+    <div class="deux">
+      <div class="texte"><h2 class="bd-titre-2" style="margin:0">Ce qu’on veut faire</h2><p>Une photo reste dans un téléphone. Un modèle en briques se construit à deux, se pose sur une étagère et se raconte.</p><p>Nous développons notre propre outil pour passer de la photo au modèle, et un designer finit chaque kit à la main.</p></div>
+      <div class="texte"><h2 class="bd-titre-2" style="margin:0">Où on en est</h2><p>Nous sommes en prélancement. Aucun kit n’a encore été livré. Nous construirons nous-mêmes les 20 premiers modèles avant de les expédier, pour vérifier qu’ils tiennent debout.</p></div>
+    </div>
+  </section>
+  <section class="bd-section bd-argile"><h2 class="bd-titre-1">L’équipe</h2>
+    {EQUIPE.length ? <div class="sujets-liens">{EQUIPE.map(p => <article><h3 class="bd-titre-2">{p.prenom}</h3><p>{p.role}</p></article>)}</div> : <p><Av>Prénoms, rôles et photo de l’équipe à ajouter</Av></p>}
+  </section>
+  <Fin lien="/#apercu" />
+</Page>

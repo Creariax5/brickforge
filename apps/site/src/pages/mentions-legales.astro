@@ -1,0 +1,16 @@
+---
+import Av from '../components/Av.astro';
+import { NOM, VENDEUR } from '../config';
+import Page from '../layouts/Page.astro';
+---
+<Page titre="Mentions légales" description={`Éditeur et hébergeur du site ${NOM}.`}>
+  <section class="bd-section"><div class="texte">
+    <h1 class="bd-titre-1" style="margin:0">Mentions légales</h1>
+    <h2 class="bd-titre-2">Éditeur</h2>
+    <dl class="identite">{Object.entries(VENDEUR).map(([nom, valeur]) => <><dt>{nom}</dt><dd>{valeur ?? <Av>à compléter</Av>}</dd></>)}</dl>
+    <h2 class="bd-titre-2">Hébergeur</h2>
+    <p>OVH SAS, 2 rue Kellermann, 59100 Roubaix, France. Téléphone : 1007.</p>
+    <h2 class="bd-titre-2">Marque</h2>
+    <p>{NOM} est une marque indépendante, sans lien avec les fabricants de briques de construction.</p>
+  </div></section>
+</Page>

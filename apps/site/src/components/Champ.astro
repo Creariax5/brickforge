@@ -1,0 +1,10 @@
+---
+import Erreur from './Erreur.astro';
+interface Props { id: string; label: string; type?: 'text' | 'email' | 'date'; autocomplete?: any; obligatoire?: boolean }
+const { id, label, type = 'text', autocomplete, obligatoire = false } = Astro.props;
+---
+<div class="bd-champ">
+  <label for={id} id={`${id}-libelle`}>{label}</label>
+  <input id={id} name={id} type={type} autocomplete={autocomplete} aria-required={obligatoire ? 'true' : undefined}>
+  {obligatoire && <Erreur champ={id} />}
+</div>

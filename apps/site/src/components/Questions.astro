@@ -1,0 +1,10 @@
+---
+import type { Question } from '../lib/questions';
+interface Props { questions: Question[]; titre?: string; fond?: boolean }
+const { questions, titre = 'Tes questions', fond = false } = Astro.props;
+---
+<section class:list={['bd-section', fond && 'bd-argile']} id="questions">
+  <div class="colonne-texte"><h2 class="bd-titre-1">{titre}</h2>
+    {questions.map(({ q, r }) => <details class="bd-question"><summary>{q}</summary><p set:html={r} /></details>)}
+  </div>
+</section>

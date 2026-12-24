@@ -1,0 +1,144 @@
+/* Site BuilDat : seulement ce que buildat.css (design système) ne couvre pas. */
+:root { color-scheme: light; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body.bd { margin: 0; overflow-x: clip; }
+.bd p { margin-block: 0; }
+.bd [hidden] { display: none !important; }
+.bd fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.bd legend { padding: 0; font-weight: 700; margin-bottom: 4px; }
+.bd-entete { position: sticky; top: 0; z-index: 9; }
+
+/* Version de test : bandeau et valeurs à valider (voir Av.astro) */
+.maquette { background: var(--ciel-200); padding: 10px max(16px, calc((100% - var(--largeur-page)) / 2)); font-size: 15px; font-weight: 500; line-height: 1.4; }
+.av { text-decoration: underline dotted 2px; text-underline-offset: 4px; }
+
+/* Accueil */
+.accueil { padding-block: 56px 72px; }
+.accueil__grille { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 48px; align-items: center; }
+.accueil .bd-affiche { font-size: clamp(42px, 5.2vw, 68px); }
+.accueil .bd-chapeau { margin-top: 20px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 24px 0 12px !important; }
+
+/* Choix du sujet : animal, voiture ou maison */
+.bd .sujets { display: flex; margin-bottom: 16px; }
+.bd .sujets legend { font-size: 15px; margin-bottom: 8px; }
+.sujets label { position: relative; flex: 1; max-width: 160px; }
+.sujets input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sujets span { display: grid; place-items: center; min-height: 44px; padding: 4px 8px; font-weight: 700; background: var(--blanc); border: 2px solid var(--trait-fort); margin-left: -2px; }
+.sujets label:first-of-type span { border-radius: var(--rayon-m) 0 0 var(--rayon-m); margin-left: 0; }
+.sujets label:last-of-type span { border-radius: 0 var(--rayon-m) var(--rayon-m) 0; }
+.sujets input:checked + span { background: var(--prune-900); border-color: var(--prune-900); color: var(--blanc); }
+.sujets input:focus-visible + span { outline: 3px solid var(--prune-900); outline-offset: 3px; position: relative; z-index: 1; }
+#saisie .sujets { margin-bottom: 24px; }
+#saisie .bd-titre-1 { margin-bottom: 20px; }
+
+/* Grilles communes */
+.deux { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 48px; align-items: start; }
+.intro { margin: -16px 0 32px !important; }
+.pile { display: grid; gap: 16px; }
+.liste { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.liste li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; }
+.liste li::before { content: ""; width: 22px; height: 9px; margin-top: 9px; border-radius: 2px; background: var(--brique-600); }
+
+/* Aperçu */
+.exemples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.exemples figure { margin: 0; display: grid; gap: 8px; align-content: start; }
+.exemples__cadre { aspect-ratio: 5 / 6; overflow: hidden; border-radius: var(--rayon-m); }
+.exemples__cadre img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+.exemples .rate img { transform: scale(2.1) translate(17%, 12%); filter: brightness(.4) blur(2px); }
+.bd-envoi { position: relative; min-height: 300px; align-content: center; background: var(--blanc); }
+.resultat { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 32px 48px; align-items: center; }
+.resultat__images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--rayon-l); overflow: hidden; }
+.resultat__images > * { width: 100%; height: auto; aspect-ratio: 5 / 6; object-fit: cover; display: block; }
+.sans-photo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--trait); }
+.sans-photo p { max-width: var(--largeur-texte); }
+.bd-pose i.est-pose { animation: pose .3s ease-out; }
+@keyframes pose { from { transform: translateY(-10px); } }
+
+/* Tailles */
+.volume { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; height: 178px; }
+.volume i { width: 84px; height: 10px; border-radius: 2px; background: var(--argile-300); }
+.volume i:nth-child(odd) { background: var(--brique-600); }
+.apres-tailles { margin-top: 24px !important; max-width: 760px; }
+.contenu { margin-top: 56px; }
+.contenu h3, .colonne h3 { margin-bottom: 16px; }
+.avis { margin-top: 56px; padding: 32px; background: var(--blanc); border: 1px solid var(--trait); border-radius: var(--rayon-l); }
+.avis form { margin-top: 20px; display: grid; gap: 24px; }
+.avis .bd-bouton { justify-self: start; }
+.choix-ligne { display: flex; flex-wrap: wrap; gap: 0 28px; }
+
+/* Entreprises et formulaires */
+.formulaire { display: grid; gap: 20px; }
+.exemple-prix { margin-top: 24px !important; padding: 16px 20px; background: var(--argile-100); border-radius: var(--rayon-m); }
+.colonne-texte { max-width: 820px; }
+
+/* Réservation */
+.photo-form { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+.fichier { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.fichier:focus-visible + .bd-bouton { outline: 3px solid var(--prune-900); outline-offset: 3px; }
+.reservation { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 48px; align-items: start; }
+.recap { position: sticky; top: 104px; display: grid; gap: 16px; padding: 24px; background: var(--argile-100); border-radius: var(--rayon-l); }
+.recap dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
+.recap dd { margin: 0; font-weight: 700; text-align: right; }
+.recap .fort { font: 800 26px/1.2 var(--font-titre); }
+.recap canvas { width: 140px; height: auto; border-radius: var(--rayon-m); }
+.carte { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; border: 1px solid var(--trait); border-radius: var(--rayon-l); overflow: hidden; }
+.carte > div { padding: 32px; display: grid; gap: 16px; align-content: center; min-height: 280px; }
+.carte img { width: 110px; }
+
+/* Pied de page */
+.pied { padding-block: 32px 48px; border-top: 1px solid var(--prune-600); }
+.pied__ligne { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; margin-bottom: 16px !important; }
+.pied img { height: 26px; }
+.pied .bd-lien { gap: 6px; text-decoration: none; }
+.pied .bd-lien:hover { text-decoration: underline; }
+
+@media (max-width: 859px) {
+  .accueil__grille, .deux, .resultat, .reservation { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .accueil { padding-block: 24px 48px; }
+  /* Titre, image, bouton, puis le détail : l'image et le bouton tiennent dans le premier écran */
+  .accueil__grille { gap: 16px; }
+  .accueil__texte { display: contents; }
+  .accueil__texte .actions, .accueil__texte .bd-chapeau, .accueil__texte .bd-petit { order: 1; margin: 0 !important; }
+  .accueil__texte .bd-chapeau, .accueil__texte .bd-petit { order: 2; }
+  .accueil .bd-affiche { font-size: clamp(28px, 8.6vw, 34px); }
+  .accueil .bd-avant-apres__images img { aspect-ratio: 1; }
+  .accueil .sujets { margin-bottom: 12px; }
+  .accueil__image figcaption { margin-top: 8px; }
+  .accueil .sujets legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sujets label { max-width: none; }
+  .recap { position: static; }
+  .volume { height: auto; }
+  .avis { padding: 24px 20px; }
+}
+@media (max-width: 719px) {
+  html { scroll-padding-top: 60px; }
+  .bd-entete .bd-bouton { display: none; }
+  .carte { grid-template-columns: minmax(0, 1fr); }
+  .pied { padding-bottom: 112px; }
+  .actions .bd-bouton, .avis .bd-bouton { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Site : pages internes */
+.bd main { display: block; }
+.bd-entete nav a[aria-current] { text-decoration: underline 3px var(--brique-600); text-underline-offset: 8px; }
+.tete-page { padding-bottom: 0; }
+.tete-page .bd-affiche { font-size: clamp(34px, 5vw, 60px); max-width: 18ch; }
+.tete-page .bd-chapeau { margin-top: 20px; }
+.texte { max-width: var(--largeur-texte); display: grid; gap: 16px; }
+.texte h2 { margin-top: 24px; }
+.sujets-liens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.sujets-liens article { display: grid; gap: 12px; align-content: start; }
+.resultat__images { position: relative; }
+.recap img { width: 140px; height: auto; border-radius: var(--rayon-m); }
+.saut { position: absolute; left: 16px; top: -60px; z-index: 20; background: var(--blanc); padding: 12px 16px; }
+.saut:focus { top: 8px; }
+.identite { margin: 0; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 12px 24px; }
+.identite dt { font-weight: 700; }
+.identite dd { margin: 0; }
+.pied a { color: var(--blanc); }
+@media (hover: none) { .depot-souris { display: none; } }
+@media (max-width: 859px) { .sujets-liens { grid-template-columns: minmax(0, 1fr); } .sujets-liens .bd-avant-apres__images img { aspect-ratio: 1; } }
+@media (max-width: 479px) { .identite { grid-template-columns: minmax(0, 1fr); gap: 4px; } .identite dd { margin-bottom: 12px; } }
+.bd-avant-apres__images img { height: auto; }

@@ -1,0 +1,50 @@
+---
+import Accueil from '../components/Accueil.astro';
+import Acompte from '../components/Acompte.astro';
+import Apercu from '../components/Apercu.astro';
+import Avis from '../components/Avis.astro';
+import Barre from '../components/Barre.astro';
+import Etapes from '../components/Etapes.astro';
+import Fin from '../components/Fin.astro';
+import Questions from '../components/Questions.astro';
+import Tailles from '../components/Tailles.astro';
+import { NOM, RESEAUX } from '../config';
+import Page from '../layouts/Page.astro';
+import { QUESTIONS } from '../lib/questions';
+const donnees = {
+  '@context': 'https://schema.org', '@type': 'Organization', name: NOM, url: Astro.site,
+  logo: new URL('/images/avatar.png', Astro.site), sameAs: Object.values(RESEAUX).map(r => r.url),
+};
+---
+<Page envoi titre="Set de briques personnalisé d’après photo" description="Envoie une photo, on dessine un modèle unique et on te livre le kit complet : briques, notice et boîte. Aperçu gratuit." donnees={donnees}>
+  <Accueil choix titre="Ton animal, ta voiture ou ta maison en briques" bouton="Voir ma photo en briques"
+    chapeau="Envoie une photo. On dessine un modèle unique à son image et on te livre le kit complet, à construire toi-même : les briques, la notice et la boîte." />
+  <Apercu choix />
+  <section class="bd-section" id="etapes" style="padding-bottom:0">
+    <h2 class="bd-titre-1">De la photo à la boîte en quatre étapes</h2>
+    <Etapes />
+    <p style="margin-top:24px"><a class="bd-lien" href="/comment-ca-marche">Tout savoir sur les étapes et les délais</a></p>
+  </section>
+  <Tailles />
+  <Acompte />
+  <section class="bd-section" id="projet">
+    <div class="deux">
+      <h2 class="bd-titre-1" style="margin:0">Tu serais parmi les tout premiers</h2>
+      <div class="pile">
+        <p>{NOM} est en prélancement. Nous sommes une équipe d’étudiants d’Epitech Nice, et aucun kit n’a encore été livré. Nous construirons nous-mêmes les 20 premiers modèles, brique par brique, avant de les expédier, pour vérifier qu’ils tiennent debout.</p>
+        <p><a class="bd-lien" href="/a-propos">Qui sommes-nous ?</a></p>
+      </div>
+    </div>
+  </section>
+  <Questions fond questions={QUESTIONS.accueil} />
+  <section class="bd-section">
+    <div class="sans-photo" style="margin:0;padding:0;border:0">
+      <div><h2 class="bd-titre-2">Vous êtes une entreprise ?</h2><p>Votre produit, votre logo ou votre siège social en kit de briques, dès 20 exemplaires.</p></div>
+      <a class="bd-bouton bd-bouton--second" href="/entreprises">Voir l’offre entreprises</a>
+    </div>
+    <Avis />
+  </section>
+  <Fin />
+  <Barre slot="apres" />
+</Page>
+<script>import '../scripts/apercu';</script>

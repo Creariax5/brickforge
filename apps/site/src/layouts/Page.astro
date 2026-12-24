@@ -1,0 +1,63 @@
+---
+import '../styles/buildat.css';
+import '../styles/site.css';
+import { NOM, OUVERT, RESEAUX } from '../config';
+
+interface Props {
+  titre: string;
+  description: string;
+  /** Cachée de Google même une fois le site ouvert (réservation, confirmation). */
+  privee?: boolean;
+  /** Bouton de l'en-tête : vers la section d'envoi si la page en a une. */
+  envoi?: boolean;
+  donnees?: object;
+}
+const { titre, description, privee = false, envoi = false, donnees } = Astro.props;
+const chemin = Astro.url.pathname.replace(/\.html$/, '').replace(/\/index$/, '/');
+const adresse = new URL(chemin, Astro.site).href;
+const image = new URL('/images/partage.png', Astro.site).href;
+const menu = [['/animal-en-briques', 'Animaux'], ['/comment-ca-marche', 'Comment ça marche'], ['/entreprises', 'Entreprises']];
+const pied = [['/a-propos', 'Qui sommes-nous ?'], ['/mentions-legales', 'Mentions légales'], ['/cgv', 'Conditions générales de vente'], ['/confidentialite', 'Confidentialité']];
+---
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{titre} | {NOM}</title>
+  <meta name="description" content={description}>
+  {(!OUVERT || privee) && <meta name="robots" content="noindex">}
+  <link rel="canonical" href={adresse}>
+  <link rel="icon" href="/images/avatar.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/Gabarito.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="theme-color" content="#ffffff">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content={NOM}>
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:title" content={titre}>
+  <meta property="og:description" content={description}>
+  <meta property="og:url" content={adresse}>
+  <meta property="og:image" content={image}>
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  {donnees && <script is:inline type="application/ld+json" set:html={JSON.stringify(donnees).replaceAll('<', '\\u003c')} />}
+</head>
+<body class="bd">
+  <a class="saut" href="#contenu">Aller au contenu</a>
+  {!OUVERT && <p class="maquette">Version de test : aucun paiement, rien n’est envoyé, ta photo reste sur ton appareil. Ce qui est <span class="av">souligné en pointillés</span> reste à valider.</p>}
+  <header class="bd-entete">
+    <a class="bd-entete__logo" href="/"><img src="/images/buildat-prune.svg" width="117" height="30" alt={`${NOM}, accueil`}></a>
+    <nav aria-label="Navigation principale">{menu.map(([href, nom]) => <a href={href} aria-current={chemin === href ? 'page' : undefined}>{nom}</a>)}</nav>
+    {envoi ? <a class="bd-bouton" data-suite href="#apercu">Envoyer ma photo</a> : !privee && <a class="bd-bouton" href="/#apercu">Envoyer ma photo</a>}
+  </header>
+  <main id="contenu"><slot /></main>
+  <footer class="bd-sombre pied bd-section">
+    <p class="pied__ligne"><img src="/images/buildat-blanc.svg" width="101" height="26" alt={NOM}>{[...menu, ...pied].map(([href, nom]) => <a class="bd-lien" href={href}>{nom}</a>)}</p>
+    <p class="pied__ligne"><span>Suis-nous :</span>{Object.entries(RESEAUX).map(([r, { nom, url }]) => <a class="bd-lien" href={url}>{r} {nom}</a>)}</p>
+    <p class="bd-petit">{NOM} est une marque indépendante. Briques compatibles avec les briques de construction standard.</p>
+  </footer>
+  <slot name="apres" />
+</body>
+</html>

@@ -1,0 +1,10 @@
+---
+import { ACOMPTE, RETOUCHES, euros } from '../config';
+import Av from './Av.astro';
+---
+<ol class="bd-etapes">
+  <li><span class="bd-etapes__pile" aria-hidden="true"><i></i></span><h3 class="bd-titre-2">Tu envoies une photo</h3><p>Tu vois tout de suite à quoi ton modèle pourrait ressembler en briques.</p></li>
+  <li><span class="bd-etapes__pile" aria-hidden="true"><i></i><i></i></span><h3 class="bd-titre-2">Tu réserves avec {euros(ACOMPTE)}</h3><p>La somme est déduite du prix de ton kit.</p></li>
+  <li><span class="bd-etapes__pile" aria-hidden="true"><i></i><i></i><i></i></span><h3 class="bd-titre-2">On dessine, tu valides</h3><p>Un designer de l’équipe finit chaque modèle à la main. Tu le reçois en 3D et tu peux demander <Av>{RETOUCHES} retouches</Av>. Rien n’est fabriqué sans ton accord.</p></li>
+  <li><span class="bd-etapes__pile" aria-hidden="true"><i></i><i></i><i></i><i></i></span><h3 class="bd-titre-2">Tu paies le reste et on expédie</h3><p>Compte 3 à 4 semaines entre ta validation, avec le paiement du reste, et la livraison.</p></li>
+</ol>

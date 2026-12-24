@@ -1,0 +1,48 @@
+---
+import Accueil from '../components/Accueil.astro';
+import Acompte from '../components/Acompte.astro';
+import Apercu from '../components/Apercu.astro';
+import Avis from '../components/Avis.astro';
+import Barre from '../components/Barre.astro';
+import Fin from '../components/Fin.astro';
+import Questions from '../components/Questions.astro';
+import Tailles from '../components/Tailles.astro';
+import { NOM, OUVERT, TAILLES } from '../config';
+import Page from '../layouts/Page.astro';
+import { QUESTIONS } from '../lib/questions';
+// Les prix ne sont déclarés à Google qu'une fois les réservations ouvertes.
+const prix = Object.values(TAILLES).map(t => t.prix);
+const donnees = OUVERT ? {
+  '@context': 'https://schema.org', '@type': 'Product', name: 'Animal en briques d’après photo',
+  description: 'Kit de briques unique, dessiné d’après la photo de ton animal.', brand: { '@type': 'Brand', name: NOM },
+  image: new URL('/images/partage.png', Astro.site),
+  offers: { '@type': 'AggregateOffer', priceCurrency: 'EUR', lowPrice: Math.min(...prix), highPrice: Math.max(...prix), offerCount: prix.length, availability: 'https://schema.org/PreOrder' },
+} : undefined;
+---
+<Page envoi titre="Ton chien ou ton chat en briques, d’après photo" description={`Un kit unique à l’image de ton animal, à construire toi-même. Modèle 3D à valider avant fabrication. Dès ${TAILLES.S.prix} €.`} donnees={donnees}>
+  <Accueil titre="Ton chien ou ton chat en briques" bouton="Voir mon animal en briques"
+    chapeau="Envoie une photo de ton animal. On dessine un modèle à son image, avec ses taches et sa posture, et tu reçois le kit complet à construire." />
+  <Apercu />
+  <section class="bd-section" style="padding-bottom:0">
+    <h2 class="bd-titre-1">Ce qui fait que c’est lui</h2>
+    <div class="sujets-liens">
+      <article><h3 class="bd-titre-2">Ses couleurs</h3><p>Une oreille plus foncée, une patte blanche, une tache sur l’œil : on place ces détails en premier, parce que c’est à eux qu’on le reconnaît.</p></article>
+      <article><h3 class="bd-titre-2">Sa posture</h3><p>Assis, couché ou debout : tu choisis la pose à la réservation. C’est elle qui donne sa silhouette au modèle.</p></article>
+      <article><h3 class="bd-titre-2">Ta validation</h3><p>Tu regardes le modèle en 3D avant la fabrication. Si une tache n’est pas au bon endroit, tu nous le dis.</p></article>
+    </div>
+  </section>
+  <Tailles />
+  <section class="bd-section bd-argile">
+    <div class="deux">
+      <h2 class="bd-titre-1" style="margin:0">En souvenir de lui</h2>
+      <div class="pile"><p>Si ton animal n’est plus là, on peut partir d’anciennes photos, tant qu’on le voit bien. Garde toutes celles que tu as : un profil, un gros plan et une photo en pied se complètent.</p><p>On te dira honnêtement ce qu’on peut en faire avant de commencer.</p></div>
+    </div>
+  </section>
+  <section class="bd-section" style="padding-bottom:0"><h2 class="bd-titre-1">Aucun kit n’a encore été livré</h2><p class="texte">{NOM} est en prélancement. Nous construirons nous-mêmes les 20 premiers modèles avant de les expédier, pour vérifier qu’ils tiennent debout.</p></section>
+  <Questions questions={QUESTIONS.animal} />
+  <Acompte />
+  <section class="bd-section"><Avis /></section>
+  <Fin />
+  <Barre slot="apres" />
+</Page>
+<script>import '../scripts/apercu';</script>

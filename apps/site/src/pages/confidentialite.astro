@@ -1,0 +1,17 @@
+---
+import Av from '../components/Av.astro';
+import { NOM } from '../config';
+import Page from '../layouts/Page.astro';
+---
+<Page titre="Confidentialité" description="Ce que le site fait de ta photo et de tes informations.">
+  <section class="bd-section"><div class="texte">
+    <h1 class="bd-titre-1" style="margin:0">Confidentialité</h1>
+    <h2 class="bd-titre-2">Ta photo</h2>
+    <p>L’aperçu en briques est calculé par ton navigateur. Ta photo ne quitte pas ton appareil et aucune intelligence artificielle extérieure ne la reçoit.</p>
+    <h2 class="bd-titre-2">Les formulaires</h2>
+    <p>Dans cette version, ils n’envoient rien. Ce que tu écris reste dans l’onglet, pour ne pas le perdre si tu recharges la page, et disparaît quand tu le fermes.</p>
+    <h2 class="bd-titre-2">Cookies et mesure</h2>
+    <p>{NOM} ne dépose aucun cookie et n’utilise aucun outil de mesure ou de publicité. Les polices sont hébergées sur ce site.</p>
+    <p><Av>À compléter avant l’ouverture des réservations : responsable, durées de conservation, droits et contact.</Av></p>
+  </div></section>
+</Page>

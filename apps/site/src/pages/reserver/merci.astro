@@ -1,0 +1,22 @@
+---
+import { OUVERT } from '../../config';
+import Page from '../../layouts/Page.astro';
+---
+<Page privee titre="Réservation confirmée" description="Confirmation de ta réservation.">
+  <section class="bd-section accueil" id="vue-merci" hidden>
+    <div class="colonne-texte pile">
+      {!OUVERT && <p><span class="bd-mention">Version de test : aucun paiement ni email</span></p>}
+      <h1 class="bd-titre-1" id="merci-titre" tabindex="-1" style="margin:0;outline:0">C’est réservé !</h1>
+      <p class="bd-chapeau" id="merci-texte"></p>
+      <div id="merci-cadeau" hidden>
+        <h2 class="bd-titre-2">Ta carte cadeau à imprimer</h2>
+        <div class="carte">
+          <div class="bd-sombre"><img src="/images/buildat-blanc.svg" width="110" height="28" alt="BuilDat"><p class="bd-titre-1" style="margin:0;font-size:32px">Un cadeau à construire, brique par brique</p></div>
+          <div><p id="carte-texte"></p><p id="carte-mot" style="font-weight:700;overflow-wrap:anywhere"></p></div>
+        </div>
+      </div>
+      <p><a class="bd-lien" href="/">Revenir à l’accueil</a></p>
+    </div>
+  </section>
+</Page>
+<script>import '../../scripts/merci';</script>

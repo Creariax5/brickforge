@@ -1,0 +1,32 @@
+---
+import Av from '../components/Av.astro';
+import Champ from '../components/Champ.astro';
+import Page from '../layouts/Page.astro';
+---
+<Page titre="Cadeau d’entreprise en briques personnalisé" description="Votre produit, logo ou siège social en kit de briques, de 20 à 2 000 exemplaires. Prototype à valider avant la série.">
+  <section class="bd-section tete-page"><h1 class="bd-affiche">Votre marque, en kit à construire</h1><p class="bd-chapeau">Produit, logo, siège social ou programme immobilier : nous le transformons en kit de briques à vos couleurs. À offrir à vos clients, à vos équipes ou sur un salon.</p></section>
+  <section class="bd-section">
+    <div class="deux">
+      <div>
+        <h2 class="bd-titre-1">Comment nous travaillons</h2>
+        <ul class="liste"><li><span>Dès 20 kits, jusqu’à 2 000</span></li><li><span>De 15 à 80 € HT par kit, plus 500 à 3 000 € HT de design selon le projet</span></li><li><span>Un prototype physique à valider avant la série</span></li><li><span>Une première estimation sous 24 h, <Av>jours ouvrés</Av></span></li><li><span><Av>Vos fichiers sont conservés : vous recommandez sans repayer le design</Av></span></li><li><span>Les pièces manquantes sont renvoyées gratuitement</span></li><li><span><Av>Un appel de 15 minutes avec une personne de l’équipe</Av></span></li></ul>
+        <p class="exemple-prix"><strong>Exemple :</strong> <Av>200 kits de 150 pièces, à 35 € HT par kit, plus 1 500 € HT de design, soit 8 500 € HT</Av>.</p>
+      </div>
+      <div>
+        <h2 class="bd-titre-1">Demander un devis</h2>
+        <form id="form-devis" class="formulaire" novalidate>
+          <Champ id="d-nom" label="Nom" autocomplete="name" obligatoire />
+          <Champ id="d-entreprise" label="Entreprise" autocomplete="organization" obligatoire />
+          <Champ id="d-email" label="Email professionnel" type="email" autocomplete="email" obligatoire />
+          <Champ id="d-objet" label="Objet à reproduire" obligatoire />
+          <div class="bd-champ"><label for="d-quantite">Quantité</label><select id="d-quantite" name="d-quantite"><option>20 à 50</option><option>51 à 200</option><option>201 à 500</option><option>Plus de 500</option></select></div>
+          <Champ id="d-date" label="Date souhaitée (facultatif)" type="date" />
+          <div class="bd-champ"><label for="d-message">Message (facultatif)</label><textarea id="d-message" name="d-message" rows="3"></textarea></div>
+          <button class="bd-bouton">Demander un devis</button>
+        </form>
+        <p id="devis-merci" class="bd-chapeau" role="status" tabindex="-1" hidden>Merci, votre demande est bien arrivée. Nous revenons vers vous avec une première estimation sous 24 h, jours ouvrés.</p>
+      </div>
+    </div>
+  </section>
+</Page>
+<script>import '../scripts/devis';</script>

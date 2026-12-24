@@ -1,0 +1,31 @@
+---
+import { ACOMPTE, RETOUCHES, TAILLES, euros } from '../config';
+import Av from './Av.astro';
+---
+<section class="bd-section" id="tailles">
+  <h2 class="bd-titre-1">Choisis ta taille</h2>
+  <p class="bd-chapeau intro">Un vrai set à construire, avec sa notice imprimée, pas une petite figurine.</p>
+  <div class="bd-tailles">
+    {Object.entries(TAILLES).map(([nom, t]) => {
+      const conseil = nom === 'M';
+      return (
+        <article class:list={['bd-taille', conseil && 'bd-taille--conseil']}>
+          {conseil && <span class="bd-mention bd-mention--conseil">Notre taille conseillée</span>}
+          <h3 class="bd-titre-2">Taille {nom}</h3>
+          <span class="volume" aria-hidden="true">{Array.from({ length: t.briques }, () => <i />)}</span>
+          <p class="bd-prix">{t.aValider ? <Av>{euros(t.prix)}</Av> : euros(t.prix)}</p>
+          <p>Environ {t.pieces} pièces</p>
+          <dl><dt>Aujourd’hui</dt><dd>{euros(ACOMPTE)}</dd><dt>Après validation du modèle</dt><dd>{euros(t.prix - ACOMPTE)}</dd></dl>
+          <p class="bd-petit">{t.contenu}</p>
+          <a class:list={['bd-bouton bd-bouton--large', !conseil && 'bd-bouton--second']} href={`/reserver?taille=${nom}`}>Réserver la taille {nom}</a>
+        </article>
+      );
+    })}
+  </div>
+  <p class="apres-tailles">Plus un modèle a de pièces, plus il peut être détaillé. Tu hésites ? Tu pourras changer de taille avant de valider ton modèle 3D.</p>
+  <p class="bd-petit" style="margin-top:8px">Sur chaque carte, une brique dessinée représente environ 100 pièces. Livraison en France <Av>incluse</Av>. Briques compatibles avec les briques de construction standard. Petites pièces : ne convient pas aux enfants de moins de 3 ans.</p>
+  <div class="deux contenu">
+    <div><h3 class="bd-titre-2">Dans la boîte</h3><ul class="liste"><li><span>Toutes les briques de ton modèle, <Av>triées par sachet</Av></span></li><li><span>Une notice imprimée, étape par étape</span></li><li><span>Ta boîte</span></li><li><span>En taille L, le socle et la vitrine</span></li></ul></div>
+    <div><h3 class="bd-titre-2">Ce que tu paies</h3><p>Ton modèle n’existe pas encore. Le prix couvre le dessin, la vérification de sa solidité, les briques et la notice. L’aperçu, le modèle 3D et <Av>{RETOUCHES} retouches</Av> sont compris.</p></div>
+  </div>
+</section>

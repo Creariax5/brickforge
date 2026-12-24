@@ -1,0 +1,29 @@
+---
+import { ACOMPTE, PREMIERES_LIVRAISONS, TAILLES, euros } from '../config';
+import { SUJETS } from '../lib/sujets';
+import Av from './Av.astro';
+import ChoixSujet from './ChoixSujet.astro';
+interface Props { titre: string; chapeau: string; bouton: string; choix?: boolean }
+const { titre, chapeau, bouton, choix = false } = Astro.props;
+const [altPhoto, altBriques] = SUJETS.animal.alts;
+---
+<section class="bd-section accueil" id="accueil">
+  <div class="accueil__grille">
+    <div class="accueil__texte">
+      <h1 class="bd-affiche" id="titre-accueil">{titre}</h1>
+      <p class="bd-chapeau">{chapeau}</p>
+      <p class="actions"><a class="bd-bouton" id="cta-accueil" href="#apercu">{bouton}</a><a class="bd-lien" href="/reserver?quand=plus-tard">Je n’ai pas encore la photo</a></p>
+      <p class="bd-petit">Aperçu gratuit. Rien n’est fabriqué tant que tu n’as pas validé ton modèle 3D. Kit à partir de <Av>{euros(TAILLES.S.prix)}</Av>, réservation avec {euros(ACOMPTE)} d’acompte. Premières livraisons prévues en <Av>{PREMIERES_LIVRAISONS}</Av>.</p>
+    </div>
+    <div class="accueil__visuel">
+      {choix && <ChoixSujet nom="sujet-a" legende="Choisis un exemple" />}
+      <figure class="bd-avant-apres accueil__image">
+        <div class="bd-avant-apres__images">
+          <img data-img="photo" src="/images/chien-photo.svg" width="600" height="720" alt={altPhoto} fetchpriority="high">
+          <img data-img="briques" src="/images/chien-briques.svg" width="600" height="720" alt={altBriques} fetchpriority="high">
+        </div>
+        <figcaption><span class="bd-mention">Illustration, pas encore un kit livré</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>

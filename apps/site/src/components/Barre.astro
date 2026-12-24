@@ -1,0 +1,5 @@
+---
+import { ACOMPTE, TAILLES, euros } from '../config';
+import Av from './Av.astro';
+---
+<div class="bd-barre" id="barre" hidden><span><strong>Dès <Av>{euros(TAILLES.S.prix)}</Av></strong><span class="bd-petit">{euros(ACOMPTE)} pour réserver</span></span><a class="bd-bouton" data-suite href="#apercu">Envoyer ma photo</a></div>

@@ -8,6 +8,7 @@ Cahier des charges : `docs/cahier-des-charges-photo-to-brick.md`.
 |---|---|---|
 | `apps/lab/` | `lab` | Brick Forge Lab : cahier de recherche, annotation, bac à sable |
 | `apps/calibrage/` | `calibrage` | calibrage du juge en ligne (calibrage.claudeforge.app), déployé par `deploy/calibrage/` |
+| `apps/site/` | (Astro) | site de vente BuilDat, déployé à la main par `deploy/site/` |
 | `apps/atelier/` | `atelier` | serveur MCP : Claude conçoit pièce par pièce, vérifié par le moteur |
 | `projets/copilote/` | `copilote` | modèle qui apprend où accrocher la pièce suivante (notes 26 à 30) |
 | `projets/designs/` | `designs` | premières conceptions pièce par pièce (tortue, chèvres) |

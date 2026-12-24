@@ -1,0 +1,30 @@
+# Site BuilDat, version de test protégée par mot de passe.
+#   cd deploy/site && cp .env.example .env   (remplir, chmod 600)
+#   docker compose up -d --build
+# Même schéma que nos autres apps : Traefik (réseau claudeforge-public) et certificat Let's Encrypt.
+services:
+  site:
+    build:
+      context: ../..
+      dockerfile: deploy/site/Dockerfile
+    container_name: buildat-site
+    restart: unless-stopped
+    networks: [claudeforge-public]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: claudeforge-public
+      traefik.http.middlewares.buildat-https.redirectscheme.scheme: https
+      traefik.http.middlewares.buildat-https.redirectscheme.permanent: "true"
+      traefik.http.middlewares.buildat-acces.basicauth.users: ${BUILDAT_ACCES:?voir .env.example}
+      traefik.http.routers.buildat-http.rule: Host(`${BUILDAT_DOMAINE:?voir .env.example}`)
+      traefik.http.routers.buildat-http.entrypoints: web
+      traefik.http.routers.buildat-http.middlewares: buildat-https
+      traefik.http.routers.buildat.rule: Host(`${BUILDAT_DOMAINE}`)
+      traefik.http.routers.buildat.entrypoints: websecure
+      traefik.http.routers.buildat.tls.certresolver: letsencrypt
+      traefik.http.routers.buildat.middlewares: buildat-acces
+      traefik.http.services.buildat.loadbalancer.server.port: "80"
+
+networks:
+  claudeforge-public:
+    external: true

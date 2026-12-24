@@ -1,0 +1,23 @@
+---
+import Av from '../components/Av.astro';
+import Etapes from '../components/Etapes.astro';
+import Fin from '../components/Fin.astro';
+import Questions from '../components/Questions.astro';
+import { ACOMPTE, NOM, RETOUCHES, euros } from '../config';
+import Page from '../layouts/Page.astro';
+import { QUESTIONS } from '../lib/questions';
+---
+<Page titre="De la photo au kit de briques : étapes et délais" description="Photo, modèle 3D, retouches, fabrication, livraison : tout ce qui se passe entre ta photo et la boîte.">
+  <section class="bd-section tete-page"><h1 class="bd-affiche">De ta photo au kit de briques</h1><p class="bd-chapeau">Rien n’est fabriqué tant que tu n’as pas vu et validé ton modèle.</p></section>
+  <section class="bd-section"><h2 class="bd-titre-1">Les quatre étapes</h2><Etapes /></section>
+  <section class="bd-section bd-argile">
+    <div class="deux">
+      <div class="texte"><h2 class="bd-titre-2" style="margin:0">Le modèle 3D et les retouches</h2><p>Un outil prépare une première version à partir de ta photo. Un designer de l’équipe la reprend à la main, puis on vérifie que les briques s’accrochent toutes et que rien ne flotte.</p><p>Tu reçois le modèle en 3D. Tu peux demander <Av>{RETOUCHES} retouches</Av> et changer de taille avant de le valider.</p></div>
+      <div class="texte"><h2 class="bd-titre-2" style="margin:0">Ce que tu paies, et quand</h2><p>Tu verses {euros(ACOMPTE)} pour réserver. Ils sont déduits du prix, et remboursés si tu changes d’avis avant de valider le modèle.</p><p>Tu paies le reste une fois le modèle validé. La fabrication commence à ce moment-là.</p></div>
+      <div class="texte"><h2 class="bd-titre-2">Les délais</h2><p>Compte 3 à 4 semaines entre ta validation, avec le paiement du reste, et la livraison. En cas de retard, on te prévient et tu peux demander un remboursement.</p></div>
+      <div class="texte"><h2 class="bd-titre-2">Les briques</h2><p>Elles sont neuves et compatibles avec les briques de construction standard. {NOM} est une marque indépendante. S’il manque une pièce dans ta boîte, on te la renvoie gratuitement.</p></div>
+    </div>
+  </section>
+  <Questions questions={QUESTIONS.etapes} />
+  <Fin lien="/#apercu" />
+</Page>

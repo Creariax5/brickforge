@@ -1,0 +1,53 @@
+---
+import { ACOMPTE, euros } from '../config';
+import { SUJETS } from '../lib/sujets';
+import ChoixSujet from './ChoixSujet.astro';
+interface Props { choix?: boolean }
+const { choix = false } = Astro.props;
+const s = SUJETS.animal;
+---
+<section class="bd-section bd-argile" id="apercu" data-sujet="animal">
+  <div id="etat-resultat" class="resultat" hidden>
+    <div class="resultat__images"><img id="photo-client" alt="Ta photo"><img id="photo-briques" alt="Ta photo reproduite en briques"></div>
+    <div class="pile">
+      <h2 class="bd-titre-1" id="resultat-titre" tabindex="-1" style="margin:0;outline:0">Voilà ton animal, version briques</h2>
+      <p><span class="bd-mention">Illustration, pas ton modèle final</span></p>
+      <p>Cette image donne l’idée générale. Le vrai modèle sera en volume, dessiné par notre équipe, et tu le valideras en 3D avant la fabrication.</p>
+      <p class="actions" style="margin:0!important"><a class="bd-bouton" href="/reserver">Réserver mon kit avec {euros(ACOMPTE)}</a><button type="button" class="bd-bouton bd-bouton--second" id="autre-photo">Essayer une autre photo</button></p>
+    </div>
+  </div>
+  <div id="saisie">
+    <h2 class="bd-titre-1">Envoie ta photo</h2>
+    {choix && <ChoixSujet nom="sujet-b" legende="C’est la photo de quoi ?" />}
+    <div class="deux">
+      <div>
+        <div class="bd-envoi" id="etat-depot">
+          <h3 class="bd-titre-2">Choisis une photo nette</h3>
+          <p class="bd-petit" data-txt="conseil">{s.conseil}</p>
+          <input type="file" id="fichier" accept="image/*"><label for="fichier" class="bd-bouton">Choisir une photo</label>
+          <p class="bd-petit depot-souris">Ou dépose-la ici</p>
+          <button type="button" class="bd-bouton bd-bouton--second" id="exemple">Essayer avec notre exemple</button>
+          <p class="bd-petit">L’aperçu est calculé sur ton appareil, ta photo n’est pas envoyée.</p>
+        </div>
+        <div class="bd-envoi" id="etat-calcul" role="status" hidden>
+          <h3 class="bd-titre-2">On empile les briques…</h3>
+          <p class="bd-pose" id="pose" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></p>
+          <p class="bd-petit">Ton aperçu arrive.</p>
+        </div>
+        <div class="bd-envoi" id="etat-erreur" role="alert" hidden>
+          <span class="bd-mention bd-mention--erreur" id="erreur-titre"></span>
+          <p class="bd-petit" id="erreur-texte"></p>
+          <input type="file" id="fichier-2" accept="image/*"><label for="fichier-2" class="bd-bouton">Choisir une autre photo</label>
+        </div>
+      </div>
+      <div class="exemples">
+        <figure><div class="exemples__cadre"><img data-img="bon" src="/images/chien-photo.svg" width="600" height="720" loading="lazy" alt={s.alts[2]}></div><span class="bd-mention bd-mention--valide">Ça marche</span><p class="bd-petit" data-txt="bien">{s.bien}</p></figure>
+        <figure><div class="exemples__cadre rate"><img data-img="mauvais" src="/images/chien-photo.svg" width="600" height="720" loading="lazy" alt="Le même dessin, sombre, flou et coupé"></div><span class="bd-mention bd-mention--erreur">À éviter</span><p class="bd-petit" data-txt="eviter">{s.eviter}</p></figure>
+      </div>
+    </div>
+  </div>
+  <div class="sans-photo">
+    <p><strong>Pas de photo sous la main ?</strong> Réserve maintenant et envoie-la plus tard. Si c’est un cadeau, la personne pourra choisir sa photo elle-même.</p>
+    <a class="bd-bouton bd-bouton--second" href="/reserver?quand=plus-tard">Réserver sans photo</a>
+  </div>
+</section>

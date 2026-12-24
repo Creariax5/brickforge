@@ -1,0 +1,6 @@
+*
+!apps/site
+!deploy/site/nginx.conf
+apps/site/node_modules
+apps/site/dist
+apps/site/.astro

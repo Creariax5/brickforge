@@ -1,0 +1,9 @@
+---
+interface Props { lien?: string }
+const { lien = '#apercu' } = Astro.props;
+---
+<section class="bd-section bd-sombre">
+  <h2 class="bd-titre-1">On commence par une photo ?</h2>
+  <p class="bd-chapeau">L’aperçu est gratuit. Tu décides après.</p>
+  <p class="actions"><a class="bd-bouton" href={lien}>Voir ma photo en briques</a></p>
+</section>
