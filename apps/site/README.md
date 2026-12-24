@@ -10,7 +10,7 @@ npm run check    # types
 npm run build    # dist/
 ```
 
-Il faut Node 22.12 ou plus. Sur le serveur, qui a Node 18, passer par Docker (voir plus bas).
+Il faut Node 22.23.4 ou plus. Sur le serveur, qui a Node 18, passer par Docker (voir plus bas).
 
 ## Où changer quoi
 
