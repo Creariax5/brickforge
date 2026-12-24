@@ -42,4 +42,4 @@ cd deploy/site && cp .env.example .env    # remplir, chmod 600
 docker compose up -d --build
 ```
 
-À l'ouverture : retirer le mot de passe (middleware `buildat-acces`) et rediriger `www.buildat.fr` vers `buildat.fr`.
+À l'ouverture : retirer le mot de passe (middleware `buildat-acces`). `www.buildat.fr` renvoie déjà vers `buildat.fr`.

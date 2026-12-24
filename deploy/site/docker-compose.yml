@@ -16,13 +16,23 @@ services:
       traefik.http.middlewares.buildat-https.redirectscheme.scheme: https
       traefik.http.middlewares.buildat-https.redirectscheme.permanent: "true"
       traefik.http.middlewares.buildat-acces.basicauth.users: ${BUILDAT_ACCES:?voir .env.example}
-      traefik.http.routers.buildat-http.rule: Host(`${BUILDAT_DOMAINE:?voir .env.example}`)
+      traefik.http.routers.buildat-http.rule: Host(`${BUILDAT_DOMAINE:?voir .env.example}`) || Host(`www.${BUILDAT_DOMAINE}`)
       traefik.http.routers.buildat-http.entrypoints: web
       traefik.http.routers.buildat-http.middlewares: buildat-https
       traefik.http.routers.buildat.rule: Host(`${BUILDAT_DOMAINE}`)
       traefik.http.routers.buildat.entrypoints: websecure
       traefik.http.routers.buildat.tls.certresolver: letsencrypt
       traefik.http.routers.buildat.middlewares: buildat-acces
+      # www.buildat.fr renvoie vers buildat.fr : une seule adresse pour Google
+      traefik.http.middlewares.buildat-sans-www.redirectregex.regex: ^https://www\.(.*)
+      traefik.http.middlewares.buildat-sans-www.redirectregex.replacement: https://$${1}
+      traefik.http.middlewares.buildat-sans-www.redirectregex.permanent: "true"
+      traefik.http.routers.buildat-www.rule: Host(`www.${BUILDAT_DOMAINE}`)
+      traefik.http.routers.buildat-www.entrypoints: websecure
+      traefik.http.routers.buildat-www.tls.certresolver: letsencrypt
+      traefik.http.routers.buildat-www.middlewares: buildat-sans-www
+      traefik.http.routers.buildat-www.service: buildat
+      traefik.http.routers.buildat.service: buildat
       traefik.http.services.buildat.loadbalancer.server.port: "80"
 
 networks:
