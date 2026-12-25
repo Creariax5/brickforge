@@ -19,7 +19,7 @@ const donnees = OUVERT ? {
   offers: { '@type': 'AggregateOffer', priceCurrency: 'EUR', lowPrice: Math.min(...prix), highPrice: Math.max(...prix), offerCount: prix.length, availability: 'https://schema.org/PreOrder' },
 } : undefined;
 ---
-<Page envoi titre="Ton chien ou ton chat en briques, d’après photo" description={`Un kit unique à l’image de ton animal, à construire toi-même. Modèle 3D à valider avant fabrication. Dès ${TAILLES.S.prix} €.`} donnees={donnees}>
+<Page envoi titre="Figurine de chien ou chat personnalisée en briques" description={`Un kit unique à l’image de ton animal, à construire toi-même. Modèle 3D à valider avant fabrication. Taille M à ${TAILLES.M.prix} €.`} donnees={donnees}>
   <Accueil titre="Ton chien ou ton chat en briques" bouton="Voir mon animal en briques"
     chapeau="Envoie une photo de ton animal. On dessine un modèle à son image, avec ses taches et sa posture, et tu reçois le kit complet à construire." />
   <Apercu />
