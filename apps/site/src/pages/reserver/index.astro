@@ -19,6 +19,7 @@ import { SUJETS } from '../../lib/sujets';
             <input type="file" id="fichier-3" class="fichier" accept="image/*"><label for="fichier-3" class="bd-bouton bd-bouton--second" id="photo-libelle">Choisir ma photo</label>
             <span class="bd-mention bd-mention--valide" id="photo-ok" role="status" hidden></span>
           </div>
+          <p class="bd-petit" style="margin-top:8px">Choisis une photo que tu as le droit d’utiliser. On ne fait pas de personnages connus ni de logos : si on refuse ta commande, on te rembourse tout.</p>
         </fieldset>
         <fieldset><legend>C’est pour qui ?</legend><div class="choix-ligne">
           <label class="bd-choix"><input type="radio" id="pour-moi" name="pour" value="moi" checked><span>C’est pour moi</span></label>
@@ -28,7 +29,7 @@ import { SUJETS } from '../../lib/sujets';
           <div class="bd-champ"><label for="mot">Petit mot (facultatif)</label><textarea id="mot" rows="3" maxlength="240"></textarea></div>
         </div>
         <div class="bd-champ" id="bloc-sujet"><label for="sujet">Ton modèle</label><select id="sujet">{Object.entries(SUJETS).map(([cle, s]) => <option value={cle}>{s.option}</option>)}</select></div>
-        <p class="bd-petit" id="note-voiture" hidden>On reproduit sa ligne et sa couleur, sans logo, nom de marque ni plaque.</p>
+        <p class="bd-petit" id="note-voiture" hidden>On dessine une version stylisée, dans sa couleur, sans logo, calandre de marque, nom de modèle ni plaque.</p>
         <div class="bd-champ"><label for="taille">Taille</label><select id="taille">{Object.entries(TAILLES).map(([cle, t]) => <option value={cle} selected={cle === 'M'}>{cle}, environ {t.pieces} pièces, {euros(t.prix)}</option>)}</select></div>
         <div id="bloc-avec" class="formulaire">
           <Champ id="nom" label="Prénom de l’animal (facultatif)" autocomplete="off" />

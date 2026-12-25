@@ -9,6 +9,7 @@ export const SUJETS = {
     eviter: 'Une photo sombre, floue ou coupée, ou prise de haut, qui écrase la silhouette.',
     nom: 'Prénom de l’animal (facultatif)', entier: 'où on le voit en entier',
   },
+  // Illustration : toujours une voiture inventée, jamais un vrai modèle reconnaissable
   voiture: {
     libelle: 'Voiture', option: 'Une voiture', image: 'voiture', ton: 'ta voiture',
     titre: 'Ta voiture en briques, à construire toi-même',

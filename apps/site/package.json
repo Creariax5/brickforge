@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/verifier-marque.mjs",
     "preview": "astro preview",
     "check": "astro check"
   },

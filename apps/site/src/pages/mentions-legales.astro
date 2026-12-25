@@ -1,6 +1,6 @@
 ---
 import Av from '../components/Av.astro';
-import { NOM, VENDEUR } from '../config';
+import { INDEPENDANCE, NOM, VENDEUR } from '../config';
 import Page from '../layouts/Page.astro';
 const lien = (nom: string, v: string) => nom === 'Email' ? `mailto:${v}` : nom === 'Téléphone' ? `tel:+33${v.replace(/\s/g, '').slice(1)}` : undefined;
 ---
@@ -11,7 +11,7 @@ const lien = (nom: string, v: string) => nom === 'Email' ? `mailto:${v}` : nom =
     <dl class="identite">{Object.entries(VENDEUR).map(([nom, valeur]) => <><dt>{nom}</dt><dd>{!valeur ? <Av>à compléter</Av> : lien(nom, valeur) ? <a href={lien(nom, valeur)}>{valeur}</a> : valeur}</dd></>)}</dl>
     <h2 class="bd-titre-2">Hébergeur</h2>
     <p>OVH SAS, 2 rue Kellermann, 59100 Roubaix, France. Téléphone : 1007.</p>
-    <h2 class="bd-titre-2">Marque</h2>
-    <p>{NOM} est une marque indépendante, sans lien avec les fabricants de briques de construction.</p>
+    <h2 class="bd-titre-2">Marques</h2>
+    <p>{INDEPENDANCE}</p>
   </div></section>
 </Page>

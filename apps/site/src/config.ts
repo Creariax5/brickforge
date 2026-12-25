@@ -21,6 +21,13 @@ export const RETOUCHES = 2;
 export const PREMIERES_LIVRAISONS = 'avril 2027';
 export const LIVRAISON_LIMITE = '30 avril 2027';
 
+/**
+ * Marque LEGO : seulement ces deux phrases, dans le corps du texte, l'une près de l'autre, sans mise en avant.
+ * Jamais dans un titre, une adresse, une bannière, une image ou une publicité (vérifié par scripts/verifier-marque.mjs).
+ */
+export const COMPATIBILITE = () => `Pièces ${av('de marque Gobricks')}, compatibles avec les briques LEGO®.`;
+export const INDEPENDANCE = `LEGO® est une marque du groupe LEGO, qui ne sponsorise, n’autorise ni n’approuve ce site. ${NOM} n’a aucun lien avec le groupe LEGO.`;
+
 /** Identité du vendeur, obligatoire avant d'encaisser. null = pas encore connu. */
 export const VENDEUR: Record<string, string | null> = {
   'Nom ou société': 'Florian DEMARTINI',
@@ -44,7 +51,7 @@ export const RESEAUX = {
 /** Ce qui n'existe pas encore. Retirer une ligne quand la partie est faite et vérifiée. */
 const CHANTIERS = [
   'paiement de l’acompte et envoi des formulaires (src/lib/envoi.ts)',
-  'conditions générales de vente relues par un juriste (src/pages/cgv.astro)',
+  'conditions générales de vente complétées et publiées (src/pages/cgv.astro)',
   'annulation en ligne d’une réservation',
   'politique de confidentialité à jour avec l’envoi des photos',
   'âge conseillé (src/lib/questions.ts)',

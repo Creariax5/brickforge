@@ -28,6 +28,9 @@ Tant que `OUVERT` vaut `false` dans `src/config.ts` : bandeau de test, valeurs �
 aucun formulaire envoyé. Le passer à `true` fait échouer la construction tant que `A_COMPLETER` n'est pas vide
 (vendeur, CGV, paiement, etc.).
 
+La marque LEGO n'apparaît que dans deux phrases de `src/config.ts`. La construction échoue si elle se retrouve dans un titre,
+une balise pour Google, une question, un texte d'image ou une adresse (`scripts/verifier-marque.mjs`).
+
 Les formulaires sortent tous par `src/lib/envoi.ts`, vide pour l'instant. À savoir au moment de le brancher : l'aperçu
 survit à un rechargement de page, mais pas le fichier de la photo. Il faudra l'envoyer dès qu'il est choisi.
 
