@@ -117,8 +117,10 @@ Pourquoi `buildcheck` refuse-t-il des modèles que le contrôle officiel de Bric
 | Dragon, Astra | plaque 6×12 | 1844 / 3482 | 1638 | 1638 |
 | Dragon, Opus | plaque 4×12 | 1343 / 2793 | 1450 | 1450 |
 
+Ces colonnes ont été mesurées avec la version de `buildcheck` du dépôt, avant la correction de la pull request n° 48.
+
 - **Prouvé : le choix du sol.** `buildcheck` prend la pièce la plus basse et la plus large. Sur un Kangoo, c'est un pneu, relié à rien dans son modèle : les 937 et 782 autres pièces, pourtant reliées en un bloc de 857 et 760, sont comptées comme volantes. Avec le plus grand bloc comme référence, il resterait 81 et 23 pièces hors bloc. C'est un défaut du contrôleur, pas des modèles.
-- **Probable, non testé liaison par liaison : des types de liaison absents.** Chez Astra, la maison se coupe en quatre blocs de 161, 161, 75 et 75 pièces, qui sont les pans de toit ; 52 charnières (`3938`, `3937`) figurent parmi les pièces volantes. Chez Opus, les 33 pièces isolées sont des volets, des vitres et une porte posés dans leurs cadres. Les tortues et les dragons se coupent aux articulations. Les charnières, les rotules et les vitres dans un cadre semblent ne pas être reconnues comme des liaisons.
+- **Prouvé aussi : des types de liaison absents.** Sur les quatre modèles officiels du set LEGO 31088 (montables sûrement), l'ancien `buildcheck` déclare volantes 114 pièces sur 135 (baleine), 43 sur 137 (baudroie), 57 sur 139 (calamar) et 200 sur 230 (requin). Avec la lecture des charnières et des rotules de la bibliothèque, il n'en reste que 73, 23, 37 et 145 : mieux, mais encore faux. Sur les constructions des agents : maison d'Astra de 474 à 0 pièce volante, dragon d'Astra de 1638 à 0, dragon d'Opus de 1450 à 7, Kangoo d'Opus de 782 à 9. Il reste à relier, entre autres, les volets, vitres et portes dans leurs cadres (maison d'Opus : 27 pièces). La correction est dans la [pull request n° 48](https://github.com/Creariax5/brickforge/pull/48), en brouillon, non relue ni fusionnée.
 - **Ce que ça ne dit pas** : que les 8 modèles sont montables. Le contrôle officiel les accepte, `buildcheck` les refuse, et aucun des deux n'est une vérité (voir la note [31](#/note/31-atelier-ou-brickagent)).
 
 ## Ce qui ne marche pas
