@@ -74,7 +74,7 @@ export async function creerApercu(blob: Blob, sujet: Sujet, exemple = false): Pr
     const canvas = empiler(img);
     if (!canvas) {
       const s = SUJETS[sujet];
-      return { ok: false, titre: `On distingue mal ${s.ton} sur cette photo`, texte: `Essaie avec une image plus claire, ${s.entier}.` };
+      return { ok: false, titre: `On distingue mal ${s.visible} sur cette photo`, texte: `Essaie avec une image plus claire, ${s.entier}.` };
     }
     return { ok: true, image: canvas.toDataURL('image/png') };
   } finally {

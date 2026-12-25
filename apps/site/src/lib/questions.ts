@@ -4,8 +4,9 @@ import { av, COMPATIBILITE, INDEPENDANCE, JOURS_PHOTO, PREMIERES_LIVRAISONS } fr
 export type Question = { q: string; r: string };
 
 const Q = {
+  quoi: { q: 'Qu’est-ce que je peux faire reproduire ?', r: 'Ce que tu veux, du moment qu’on le voit bien sur ta photo : un animal, une voiture, une maison, un bateau, un instrument, un objet qui compte pour toi. Si ton idée ne peut pas tenir debout en briques, on te le dit et on te rembourse.' },
   briques: { q: 'Quelles briques utilisez-vous ?', r: `Des briques neuves. ${COMPATIBILITE} ${INDEPENDANCE}` },
-  ressemblant: { q: 'Est-ce que ce sera vraiment ressemblant ?', r: 'Pour un animal, on travaille les taches, les oreilles et la posture. Pour une voiture, la ligne et la couleur. Pour une maison, la façade, le toit et les ouvertures. Des briques ne rendent pas chaque détail, c’est pourquoi tu vois et valides le modèle en 3D avant de payer le reste.' },
+  ressemblant: { q: 'Est-ce que ce sera vraiment ressemblant ?', r: 'On travaille la silhouette, les couleurs et les détails qui le rendent unique : les taches d’un chien, la ligne d’une voiture, les fenêtres d’une maison. Des briques ne rendent pas chaque détail, c’est pourquoi tu vois et valides le modèle en 3D avant de payer le reste.' },
   ressemblantAnimal: { q: 'Est-ce que ça ressemblera vraiment à mon animal ?', r: 'On travaille surtout ce qui le rend unique : ses taches, ses oreilles et sa posture. Des briques ne rendent pas chaque poil, c’est pourquoi tu vois et valides le modèle en 3D avant de payer le reste.' },
   quand: { q: 'Quand vais-je le recevoir ?', r: `Les premières livraisons sont prévues en ${av(PREMIERES_LIVRAISONS)}. Ensuite, compte 3 à 4 semaines après ta validation et le paiement du reste. En cas de retard, on te prévient et tu peux demander un remboursement.` },
   offrir: { q: 'Je veux l’offrir, c’est possible ?', r: 'Oui, même au dernier moment. Juste après ta réservation, tu reçois une carte cadeau à imprimer. La personne valide son modèle, et peut choisir sa photo si tu ne l’as pas. Le reste à payer t’est demandé à toi, jamais à elle.' },
@@ -20,7 +21,7 @@ const Q = {
 } satisfies Record<string, Question>;
 
 export const QUESTIONS = {
-  accueil: [Q.briques, Q.ressemblant, Q.quand, Q.offrir, Q.sansPhoto, Q.logo, Q.proprietaire, Q.refus, Q.piece, Q.enfants, Q.photo],
+  accueil: [Q.quoi, Q.ressemblant, Q.briques, Q.quand, Q.offrir, Q.sansPhoto, Q.logo, Q.proprietaire, Q.refus, Q.piece, Q.enfants, Q.photo],
   animal: [Q.ressemblantAnimal, Q.souvenir, Q.quand, Q.offrir, Q.sansPhoto, Q.briques, Q.enfants, Q.photo],
   etapes: [Q.sansPhoto, Q.offrir, Q.photo],
 };

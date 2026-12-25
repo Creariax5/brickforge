@@ -6,12 +6,13 @@ import { lire, noter } from '../lib/memoire';
 import { SUJETS, estSujet, type Sujet } from '../lib/sujets';
 
 let sujet = $('apercu').dataset.sujet as Sujet;
+let exemple: Sujet = 'animal';
 let essai = 0;
 let urlPhoto = '';
 
-function choisirSujet(nom: Sujet) {
-  sujet = nom;
-  noter({ sujet });
+/* Change les dessins d'exemple, sans rien imposer au visiteur. */
+function montrerExemple(nom: Sujet) {
+  exemple = nom;
   const s = SUJETS[nom];
   document.querySelectorAll<HTMLInputElement>(`.sujets input[value="${nom}"]`).forEach(r => { r.checked = true; });
   const [photo, briques, bon] = s.alts;
@@ -22,8 +23,6 @@ function choisirSujet(nom: Sujet) {
     const [fichier, alt] = images[i.dataset.img!];
     i.src = `/images/${s.image}-${fichier}.svg`; i.alt = alt;
   });
-  document.querySelectorAll<HTMLElement>('[data-txt]').forEach(p => { p.textContent = s[p.dataset.txt as 'conseil' | 'bien' | 'eviter']; });
-  $('resultat-titre').textContent = `Voilà ${s.ton}, version briques`;
 }
 
 /* Une fois l'aperçu prêt, l'en-tête et la barre du bas proposent de réserver. */
@@ -48,11 +47,11 @@ function etat(nom: 'depot' | 'calcul' | 'erreur' | 'resultat') {
   majBarre();
 }
 
-async function traiter(blob: Blob, exemple = false) {
+async function traiter(blob: Blob, estExemple = false) {
   const moi = ++essai;
   noter({ apercu: undefined });
   etat('calcul');
-  const calcul = creerApercu(blob, sujet, exemple);
+  const calcul = creerApercu(blob, sujet, estExemple);
   const briques = [...$('pose').children];
   briques.forEach(b => b.classList.remove('est-pose'));
   for (const b of briques) { b.classList.add('est-pose'); await new Promise(r => setTimeout(r, 130)); }
@@ -68,7 +67,7 @@ async function traiter(blob: Blob, exemple = false) {
   $<HTMLImageElement>('photo-client').src = urlPhoto;
   $<HTMLImageElement>('photo-briques').src = r.image;
   // L'exemple n'est pas la photo du visiteur : on ne la reprend pas dans la réservation
-  if (!exemple) noter({ apercu: r.image, sujet });
+  if (!estExemple) noter({ apercu: r.image });
   etat('resultat');
   $('resultat-titre').focus({ preventScroll: true });
   $('apercu').scrollIntoView();
@@ -86,19 +85,24 @@ zone.addEventListener('drop', e => {
   if (f) traiter(f);
 });
 $('exemple').addEventListener('click', async () => {
-  const r = await fetch(`/images/${SUJETS[sujet].image}-photo.svg`).catch(() => null);
+  const r = await fetch(`/images/${SUJETS[exemple].image}-photo.svg`).catch(() => null);
   if (r?.ok) traiter(await r.blob(), true);
 });
 $('autre-photo').addEventListener('click', () => { noter({ apercu: undefined }); etat('depot'); $('fichier').focus({ preventScroll: true }); $('apercu').scrollIntoView(); });
 
-document.querySelectorAll<HTMLInputElement>('.sujets input').forEach(r => r.addEventListener('change', () => choisirSujet(r.value as Sujet)));
+document.querySelectorAll<HTMLInputElement>('.sujets input').forEach(r => r.addEventListener('change', () => montrerExemple(r.value as Sujet)));
 
 /* Liens de publicité : /#animal, /#voiture ou /#maison ouvrent la page sur le bon sujet. */
 function lireAdresse() {
   const nom = location.hash.slice(1);
-  if (!estSujet(nom) || !document.querySelector('.sujets')) return;
-  $('titre-accueil').textContent = SUJETS[nom].titre;
-  choisirSujet(nom);
+  if (!estSujet(nom) || nom === 'libre' || !document.querySelector('.sujets')) return;
+  const s = SUJETS[nom];
+  sujet = nom;
+  noter({ sujet });
+  $('titre-accueil').textContent = s.titre;
+  $('resultat-titre').textContent = `Voilà ${s.ton}, version briques`;
+  document.querySelectorAll<HTMLElement>('[data-txt]').forEach(p => { p.textContent = s[p.dataset.txt as 'conseil' | 'bien' | 'eviter']; });
+  montrerExemple(nom);
 }
 addEventListener('hashchange', lireAdresse);
 addEventListener('scroll', majBarre, { passive: true });
@@ -114,7 +118,7 @@ avis.addEventListener('submit', async e => {
   $('avis-merci').hidden = false;
 });
 
-noter({ sujet });
+if (sujet !== 'libre') noter({ sujet });
 lireAdresse();
 majSuite();
 majBarre();

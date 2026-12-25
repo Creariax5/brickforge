@@ -1,16 +1,15 @@
 ---
 import { ACOMPTE, euros } from '../config';
-import { SUJETS } from '../lib/sujets';
-import ChoixSujet from './ChoixSujet.astro';
-interface Props { choix?: boolean }
-const { choix = false } = Astro.props;
-const s = SUJETS.animal;
+import { SUJETS, type Sujet } from '../lib/sujets';
+interface Props { sujet?: Sujet }
+const { sujet = 'libre' } = Astro.props;
+const s = SUJETS[sujet];
 ---
-<section class="bd-section bd-argile" id="apercu" data-sujet="animal">
+<section class="bd-section bd-argile" id="apercu" data-sujet={sujet}>
   <div id="etat-resultat" class="resultat" hidden>
     <div class="resultat__images"><img id="photo-client" alt="Ta photo"><img id="photo-briques" alt="Ta photo reproduite en briques"></div>
     <div class="pile">
-      <h2 class="bd-titre-1" id="resultat-titre" tabindex="-1" style="margin:0;outline:0">Voilà ton animal, version briques</h2>
+      <h2 class="bd-titre-1" id="resultat-titre" tabindex="-1" style="margin:0;outline:0">Voilà {s.ton}, version briques</h2>
       <p><span class="bd-mention">Illustration, pas ton modèle final</span></p>
       <p>Cette image donne l’idée générale. Le vrai modèle sera en volume, dessiné par notre équipe, et tu le valideras en 3D avant la fabrication.</p>
       <p class="actions" style="margin:0!important"><a class="bd-bouton" href="/reserver">Réserver mon kit avec {euros(ACOMPTE)}</a><button type="button" class="bd-bouton bd-bouton--second" id="autre-photo">Essayer une autre photo</button></p>
@@ -18,7 +17,6 @@ const s = SUJETS.animal;
   </div>
   <div id="saisie">
     <h2 class="bd-titre-1">Envoie ta photo</h2>
-    {choix && <ChoixSujet nom="sujet-b" legende="C’est la photo de quoi ?" />}
     <div class="deux">
       <div>
         <div class="bd-envoi" id="etat-depot">
@@ -41,7 +39,7 @@ const s = SUJETS.animal;
         </div>
       </div>
       <div class="exemples">
-        <figure><div class="exemples__cadre"><img data-img="bon" src="/images/chien-photo.svg" width="600" height="720" loading="lazy" alt={s.alts[2]}></div><span class="bd-mention bd-mention--valide">Ça marche</span><p class="bd-petit" data-txt="bien">{s.bien}</p></figure>
+        <figure><div class="exemples__cadre"><img data-img="bon" src="/images/chien-photo.svg" width="600" height="720" loading="lazy" alt={SUJETS.animal.alts[2]}></div><span class="bd-mention bd-mention--valide">Ça marche</span><p class="bd-petit" data-txt="bien">{s.bien}</p></figure>
         <figure><div class="exemples__cadre rate"><img data-img="mauvais" src="/images/chien-photo.svg" width="600" height="720" loading="lazy" alt="Le même dessin, sombre, flou et coupé"></div><span class="bd-mention bd-mention--erreur">À éviter</span><p class="bd-petit" data-txt="eviter">{s.eviter}</p></figure>
       </div>
     </div>

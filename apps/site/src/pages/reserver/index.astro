@@ -3,7 +3,6 @@ import Champ from '../../components/Champ.astro';
 import Erreur from '../../components/Erreur.astro';
 import { ACOMPTE, OUVERT, TAILLES, euros } from '../../config';
 import Page from '../../layouts/Page.astro';
-import { SUJETS } from '../../lib/sujets';
 ---
 <Page privee titre="Réserve ton kit" description="Réserve ton kit de briques sur mesure avec un acompte remboursable jusqu’à la validation du modèle 3D.">
   <section class="bd-section accueil">
@@ -19,7 +18,7 @@ import { SUJETS } from '../../lib/sujets';
             <input type="file" id="fichier-3" class="fichier" accept="image/*"><label for="fichier-3" class="bd-bouton bd-bouton--second" id="photo-libelle">Choisir ma photo</label>
             <span class="bd-mention bd-mention--valide" id="photo-ok" role="status" hidden></span>
           </div>
-          <p class="bd-petit" style="margin-top:8px">Choisis une photo que tu as le droit d’utiliser. On ne fait pas de personnages connus ni de logos : si on refuse ta commande, on te rembourse tout.</p>
+          <p class="bd-petit" style="margin-top:8px">Envoie ce que tu veux, avec une photo que tu as le droit d’utiliser. Pour une maison, il faut l’accord du propriétaire. Une voiture est stylisée, sans logo ni plaque. On ne fait pas de personnages connus : si on refuse ta commande, on te rembourse tout.</p>
         </fieldset>
         <fieldset><legend>C’est pour qui ?</legend><div class="choix-ligne">
           <label class="bd-choix"><input type="radio" id="pour-moi" name="pour" value="moi" checked><span>C’est pour moi</span></label>
@@ -28,17 +27,11 @@ import { SUJETS } from '../../lib/sujets';
           <Champ id="destinataire" label="Prénom de la personne (facultatif)" />
           <div class="bd-champ"><label for="mot">Petit mot (facultatif)</label><textarea id="mot" rows="3" maxlength="240"></textarea></div>
         </div>
-        <div class="bd-champ" id="bloc-sujet"><label for="sujet">Ton modèle</label><select id="sujet">{Object.entries(SUJETS).map(([cle, s]) => <option value={cle}>{s.option}</option>)}</select></div>
-        <p class="bd-petit" id="note-voiture" hidden>On dessine une version stylisée, dans sa couleur, sans logo, calandre de marque, nom de modèle ni plaque.</p>
+        <div class="bd-champ" id="bloc-modele"><label for="modele">Ce qu’on doit reproduire (facultatif)</label><textarea id="modele" rows="2" maxlength="300" aria-describedby="modele-aide"></textarea><p class="bd-petit" id="modele-aide">Par exemple : mon chien assis, sans la laisse. Utile s’il y a plusieurs choses sur la photo.</p></div>
         <div class="bd-champ"><label for="taille">Taille</label><select id="taille">{Object.entries(TAILLES).map(([cle, t]) => <option value={cle} selected={cle === 'M'}>{cle}, environ {t.pieces} pièces, {euros(t.prix)}</option>)}</select></div>
-        <div id="bloc-avec" class="formulaire">
-          <Champ id="nom" label="Prénom de l’animal (facultatif)" autocomplete="off" />
-          <div class="bd-champ" id="bloc-pose"><label for="position">Sa pose</label><select id="position"><option>Assis</option><option>Couché</option><option>Debout</option></select></div>
-        </div>
         <Champ id="prenom" label="Ton prénom" autocomplete="given-name" obligatoire />
         <Champ id="email" label="Ton email" type="email" autocomplete="email" obligatoire />
         <div>
-          <div id="bloc-accord" hidden><label class="bd-choix"><input type="checkbox" id="accord"><span>C’est ma maison, ou son propriétaire est d’accord.</span></label><Erreur champ="accord" /></div>
           <label class="bd-choix"><input type="checkbox" id="cgv"><span>J’accepte les <a href="/cgv" target="_blank">conditions générales de vente</a>.</span></label><Erreur champ="cgv" />
           <label class="bd-choix"><input type="checkbox" id="nouvelles"><span>Je veux recevoir les nouvelles de BuilDat par email.</span></label>
         </div>

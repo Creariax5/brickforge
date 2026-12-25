@@ -17,7 +17,7 @@ Il faut Node 22.23.4 ou plus. Sur le serveur, qui a Node 18, passer par Docker (
 | Quoi | Où |
 |---|---|
 | Prix, délais, vendeur, équipe, ouverture des réservations | `src/config.ts` |
-| Textes propres à un animal, une voiture, une maison | `src/lib/sujets.ts` |
+| Textes selon le sujet (libre par défaut, et les trois exemples) | `src/lib/sujets.ts` |
 | Questions fréquentes | `src/lib/questions.ts` |
 | Pages | `src/pages/` |
 | Couleurs, polices, composants (design système, ne pas modifier ici) | `src/styles/buildat.css` |

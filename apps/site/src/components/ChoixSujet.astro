@@ -1,10 +1,10 @@
 ---
-import { SUJETS } from '../lib/sujets';
+import { EXEMPLES, SUJETS } from '../lib/sujets';
 interface Props { nom: string; legende: string }
 const { nom, legende } = Astro.props;
 ---
 <fieldset class="sujets"><legend>{legende}</legend>
-  {Object.entries(SUJETS).map(([cle, s], i) => (
-    <label><input type="radio" name={nom} id={`${nom}-${cle}`} value={cle} checked={i === 0} autocomplete="off"><span>{s.libelle}</span></label>
+  {EXEMPLES.map((cle, i) => (
+    <label><input type="radio" name={nom} id={`${nom}-${cle}`} value={cle} checked={i === 0} autocomplete="off"><span>{SUJETS[cle].libelle}</span></label>
   ))}
 </fieldset>

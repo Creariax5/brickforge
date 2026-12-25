@@ -16,7 +16,7 @@ const [altPhoto, altBriques] = SUJETS.animal.alts;
       <p class="bd-petit">Aperçu gratuit. Rien n’est fabriqué tant que tu n’as pas validé ton modèle 3D. Kit à partir de <Av>{euros(TAILLES.S.prix)}</Av>, réservation avec {euros(ACOMPTE)} d’acompte. Premières livraisons prévues en <Av>{PREMIERES_LIVRAISONS}</Av>.</p>
     </div>
     <div class="accueil__visuel">
-      {choix && <ChoixSujet nom="sujet-a" legende="Choisis un exemple" />}
+      {choix && <ChoixSujet nom="sujet-a" legende="Voir un exemple" />}
       <figure class="bd-avant-apres accueil__image">
         <div class="bd-avant-apres__images">
           <img data-img="photo" src="/images/chien-photo.svg" width="600" height="720" alt={altPhoto} fetchpriority="high">
