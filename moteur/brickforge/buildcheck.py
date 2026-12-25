@@ -2,9 +2,12 @@
 
 Deux contrôles, dans n'importe quelle orientation (SNOT compris) :
   1. connexions : points d'accroche de chaque pièce (LDCad Shadow Library, data/ldraw/shadow, CC BY-SA 4.0) :
-     tenons mâles, creux femelles, clips, barres. Deux pièces sont reliées quand un mâle et une femelle coïncident
-     (même position, axes alignés ; ou glissement le long de l'axe pour une barre dans un clip).
-     → pièces qui volent = pièces non reliées au socle par une chaîne de connexions ;
+     tenons mâles, creux femelles, clips, barres, charnières à doigts (SNAP_FGR) et rotules (SNAP_GEN sphérique).
+     Deux pièces sont reliées quand un mâle et une femelle coïncident (même position, axes alignés ; ou glissement
+     le long de l'axe pour une barre dans un clip ; mêmes doigts entrecroisés pour une charnière ; même centre pour
+     une rotule).
+     → pièces qui volent = pièces hors du plus grand bloc relié, dont la pièce la plus basse et la plus large
+       sert de socle (un modèle de voiture ne prend donc pas un pneu pour le sol) ;
   2. collisions : volume plein de chaque pièce (voxels de 1 LDU) ; collision quand une pièce entre de plus de 1 LDU
      dans la matière d'une autre (le contact est permis, et un tenon dans un creux ne touche pas de matière).
 
@@ -113,6 +116,36 @@ def _snap_entries(p: dict, kind: str):
                "slide": slide, "id": p.get("id", ""), "kind": kind, "center": p.get("center", "false").lower() == "true"}
 
 
+def _fgr_entries(p: dict):
+    """Charnière à doigts : séquence de doigts (`seq`) centrée sur `pos`, le long de l'axe Y de `ori`.
+    `genderOfs` est le genre du premier doigt ; deux charnières du même `group` s'emboîtent si leurs genres diffèrent."""
+    seq = tuple(float(v) for v in p.get("seq", "").split())
+    if not seq:
+        return
+    pos = np.array([float(v) for v in p.get("pos", "0 0 0").split()])
+    ori = np.array([float(v) for v in p.get("ori", "1 0 0 0 1 0 0 0 1").split()]).reshape(3, 3)
+    axis = ori[:, 1] / (np.linalg.norm(ori[:, 1]) or 1.0)
+    offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0, 0.0)]
+    for dx, dy, dz in offs:
+        yield {"pos": pos + ori @ np.array([dx, dy, dz]), "axis": axis, "g": p.get("genderofs", "M").upper()[:1],
+               "len": sum(seq), "r": float(p.get("radius", 0) or 0), "slide": False, "id": p.get("id", ""),
+               "kind": "fgr", "center": True, "group": p.get("group", ""), "seq": seq}
+
+
+def _gen_entries(p: dict):
+    """Rotule : seules les formes englobantes sphériques (`bounding=sph R`) sont lues ; les autres SNAP_GEN sont ignorés."""
+    bounding = p.get("bounding", "").split()
+    if len(bounding) < 2 or bounding[0] != "sph":
+        return
+    pos = np.array([float(v) for v in p.get("pos", "0 0 0").split()])
+    ori = np.array([float(v) for v in p.get("ori", "1 0 0 0 1 0 0 0 1").split()]).reshape(3, 3)
+    offs = _grid(p["grid"]) if "grid" in p else [(0.0, 0.0, 0.0)]
+    for dx, dy, dz in offs:
+        yield {"pos": pos + ori @ np.array([dx, dy, dz]), "axis": ori[:, 1] / (np.linalg.norm(ori[:, 1]) or 1.0),
+               "g": p.get("gender", "M").upper()[:1], "len": 0.0, "r": float(bounding[1]), "slide": False,
+               "id": p.get("id", ""), "kind": "gen", "center": False, "group": p.get("group", "")}
+
+
 @lru_cache(maxsize=None)
 def local_snaps(name: str, depth: int = 0) -> tuple:
     """Points d'accroche d'une pièce dans son repère, sous-fichiers et inclusions compris."""
@@ -131,6 +164,10 @@ def local_snaps(name: str, depth: int = 0) -> tuple:
                 own += list(_snap_entries(p, "cyl"))
             elif "SNAP_CLP" in line:
                 own += list(_snap_entries(p, "clp"))
+            elif "SNAP_FGR" in line:
+                own += list(_fgr_entries(p))
+            elif "SNAP_GEN" in line:
+                own += list(_gen_entries(p))
             elif "SNAP_CLEAR" in line:
                 clear.add(p.get("id", "*"))
             elif "SNAP_INCL" in line and depth < 10 and "ref" in p:
@@ -177,7 +214,7 @@ def part_snaps(part: str) -> tuple:
     """Points d'accroche d'une pièce ; si la shadow library ne donne aucun creux, on les déduit de la face du dessous :
     une femelle par case de 20 LDU couverte par le dessous de la pièce (plan y max du repère local)."""
     snaps = list(local_snaps(part))
-    if any(s["g"] == "F" for s in snaps):
+    if any(s["g"] == "F" and s["kind"] in ("cyl", "clp") for s in snaps):
         return tuple(snaps)
     t = part_triangles(part).reshape(-1, 3)
     if not len(t):
@@ -288,9 +325,30 @@ def world_snaps(placed):
     return out
 
 
+def _match_fgr(pa, xa, sa, pb, xb, sb) -> bool:
+    """Charnières à doigts : même groupe, genres différents, mêmes doigts, même axe et même centre."""
+    if sa["g"] == sb["g"] or sa["group"] != sb["group"] or abs(xa @ xb) < AXIS_TOL or abs(sa["r"] - sb["r"]) > 0.5:
+        return False
+    seq_b = sb["seq"] if xa @ xb > 0 else sb["seq"][::-1]
+    if len(sa["seq"]) != len(seq_b) or any(abs(u - v) > 0.5 for u, v in zip(sa["seq"], seq_b)):
+        return False
+    d = pb - pa
+    return bool(np.linalg.norm(d - (d @ xa) * xa) <= POS_TOL and abs(d @ xa) <= POS_TOL)
+
+
+def _match_gen(pa, xa, sa, pb, xb, sb) -> bool:
+    """Rotules : même groupe, genres différents, même rayon, mêmes centres."""
+    return bool(sa["g"] != sb["g"] and sa["group"] == sb["group"] and abs(sa["r"] - sb["r"]) <= 0.5
+                and np.linalg.norm(pb - pa) <= POS_TOL)
+
+
 def _match(pa, xa, sa, pb, xb, sb) -> bool:
     """Un mâle et une femelle (cylindres : de `pos`, sur leur longueur, dans le sens -axe — convention LDCad)
     sont reliés s'ils sont coaxiaux et que leurs segments se recouvrent d'au moins 1 LDU."""
+    if sa["kind"] == "fgr" or sb["kind"] == "fgr":
+        return sa["kind"] == sb["kind"] and _match_fgr(pa, xa, sa, pb, xb, sb)
+    if sa["kind"] == "gen" or sb["kind"] == "gen":
+        return sa["kind"] == sb["kind"] and _match_gen(pa, xa, sa, pb, xb, sb)
     if sa["g"] == sb["g"] or abs(xa @ xb) < AXIS_TOL:
         return False
     u = -xa
@@ -317,14 +375,29 @@ def connections(placed):
     if not ws:
         return set(), ws
     P = np.array([w[1] for w in ws])
-    tree = cKDTree(P)
+    # Rayon de recherche propre à chaque paire de longueurs : un seul long axe dans le modèle ne doit pas
+    # retenir presque toutes les paires de points d'accroche (mémoire en O(n²)).
+    classes: dict[float, list[int]] = {}
+    for i, w in enumerate(ws):
+        classes.setdefault(round(float(w[3]["len"]), 3), []).append(i)
+    arbres = {k: (np.array(v), cKDTree(P[v])) for k, v in classes.items()}
+    ks = sorted(classes)
     edges = set()
-    reach = max(w[3]["len"] for w in ws) * 2 + POS_TOL
-    for a, b in tree.query_pairs(reach):
-        ia, pa, xa, sa = ws[a]
-        ib, pb, xb, sb = ws[b]
-        if ia != ib and _match(pa, xa, sa, pb, xb, sb):
-            edges.add((min(ia, ib), max(ia, ib)))
+    for n, ka in enumerate(ks):
+        idx_a, tree_a = arbres[ka]
+        for kb in ks[n:]:
+            idx_b, tree_b = arbres[kb]
+            for x, voisins in enumerate(tree_a.query_ball_tree(tree_b, ka + kb + 2 * POS_TOL)):
+                a = int(idx_a[x])
+                for y in voisins:
+                    b = int(idx_b[y])
+                    if a == b or (ka == kb and b < a):
+                        continue
+                    lo, hi = (a, b) if a < b else (b, a)
+                    ia, pa, xa, sa = ws[lo]
+                    ib, pb, xb, sb = ws[hi]
+                    if ia != ib and _match(pa, xa, sa, pb, xb, sb):
+                        edges.add((min(ia, ib), max(ia, ib)))
     return edges, ws
 
 
@@ -359,10 +432,15 @@ def check(placed):
         return i
     for a, b in edges:
         par[find(a)] = find(b)
-    # socle : la pièce la plus basse (y LDraw max) et la plus large
+    # socle : la pièce la plus basse (y LDraw max) et la plus large du plus grand bloc relié (pas un pneu de voiture)
     cand = [i for i in range(n) if boxes[i] is not None]
-    ground = max(cand, key=lambda i: (round(boxes[i][1][1]), (boxes[i][1] - boxes[i][0])[[0, 2]].prod()), default=None)
-    floating = [] if ground is None else [i for i in cand if find(i) != find(ground)]  # modèle vide : pas de socle
+    taille: dict[int, int] = {}
+    for i in cand:
+        taille[find(i)] = taille.get(find(i), 0) + 1
+    bloc = max(taille, key=lambda r: (taille[r], -r), default=None)
+    ground = max((i for i in cand if find(i) == bloc),
+                 key=lambda i: (round(boxes[i][1][1]), (boxes[i][1] - boxes[i][0])[[0, 2]].prod()), default=None)
+    floating = [] if ground is None else [i for i in cand if find(i) != bloc]  # modèle vide : pas de socle
     no_snap = sorted({placed[i]["part"] for i in range(n) if not any(w[0] == i for w in ws)})
     coll = collisions(placed, boxes, frozenset(edges))
     return {"parts": n, "connections": len(edges), "ground": ground,
