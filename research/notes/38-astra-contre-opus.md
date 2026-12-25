@@ -6,7 +6,7 @@ status: terminé
 summary: "Même consigne et même environnement pour quatre sujets : Astra est plus rapide et plus détaillé sur la maison et le dragon, Opus paraît plus juste sur la tortue et le Kangoo ; un essai par modèle, jugé à l'œil par un modèle Claude."
 cover: /research/assets/38-cover.jpg
 tags: BrickAgent, BrickBench, agents, Codex, Claude, benchmark
-metrics: Sujets=4 ; Essais=8 ; Valides verify.py=8/8 ; Validés buildcheck=0 sur 5 mesurés
+metrics: Sujets=4 ; Essais=8 ; Valides verify.py=8/8 ; Validés buildcheck=0 sur 8
 ---
 
 ## Objectif
@@ -39,9 +39,9 @@ Suite des notes [32](#/note/32-claude-ou-gpt), [33](#/note/33-battre-astra), et 
 |---|---|---|---|---|---|
 | Tortue | Astra | 400 | 18 min | valide | échec (217 / 2) |
 | Tortue | Opus | 304 | 38 min | valide | échec (282 / 1) |
-| Maison | Astra | 3800 | 17 min | valide | non mesuré (processus tué) |
-| Maison | Opus | 2415 | 24 min | valide | non mesuré (processus tué) |
-| Kangoo | Astra | 938 | 17 min | valide | non mesuré (processus tué) |
+| Maison | Astra | 3800 | 17 min | valide | échec (474 / 0) |
+| Maison | Opus | 2415 | 24 min | valide | échec (33 / 0) |
+| Kangoo | Astra | 938 | 17 min | valide | échec (937 / 0) |
 | Kangoo | Opus | 783 | 28 min | valide | échec (782 / 0) |
 | Dragon | Astra | 3482 | 25 min, coupé* | valide | échec (1638 / 0) |
 | Dragon | Opus | 2793 | 57 min | valide | échec (1450 / 0) |
@@ -100,7 +100,7 @@ Astra en haut, Opus en bas. Les modèles ne sont pas orientés pareil : une mêm
 - **Pas de vainqueur global** : deux sujets chacun à l'œil.
 - **Astra est plus rapide** (17 à 18 min par essai terminé, 24 à 57 min pour Opus) et pose plus de pièces sur les quatre sujets.
 - **Opus écrit 3 à 5 fois plus** de jetons de sortie, sur les trois sujets où les deux sont mesurés.
-- **Les deux contrôleurs se contredisent** : les 8 modèles passent `verify.py`, `buildcheck` refuse les 5 qu'il a pu juger. Pour le Kangoo d'Opus, 782 pièces sur 783 « volent », ce qui évoque un défaut du contrôleur (roues) plutôt que du modèle, sans que ce soit vérifié. Déjà vu dans la note [31](#/note/31-atelier-ou-brickagent).
+- **Les deux contrôleurs se contredisent** : les 8 modèles passent `verify.py`, `buildcheck` les refuse tous. Aux Kangoo, 937 pièces sur 938 (Astra) et 782 sur 783 (Opus) « volent » : le contrôleur ne relie pas la carrosserie au sol, sans doute parce qu'il ne connaît pas les roues (même cas que dans la note [31](#/note/31-atelier-ou-brickagent)), mais je ne l'ai pas vérifié. Aux maisons : 33 pièces sur 2415 (Opus) et 474 sur 3800 (Astra), sans collision ; je n'ai pas regardé lesquelles.
 
 ## Ce qui ne marche pas
 
@@ -109,7 +109,7 @@ Astra en haut, Opus en bas. Les modèles ne sont pas orientés pareil : une mêm
 - **Pas de mesure de volume** : aucun sujet n'a de vraie LEGO de référence. La mesure principale du dépôt manque donc.
 - **Réussite au sens du dépôt** : un modèle qui échoue à `buildcheck` n'est pas présenté comme réussi. Nous n'avons pas vérifié si ses pièces « volantes » sont de fausses alertes (connecteurs qu'il ne connaît pas).
 - **Aucun montage réel**, ni vérification de la disponibilité ou du prix des pièces.
-- **`buildcheck` incomplet** : arrêté par le système (code 137, sans doute faute de mémoire sur ce serveur de 7 Go) sur les deux maisons et le Kangoo d'Astra.
+- **`buildcheck` mesuré avec une recherche de voisins corrigée** : sur les deux maisons et le Kangoo d'Astra, la version du dépôt est tuée par le système (code 137). Son rayon de recherche vaut deux fois la plus longue pièce du modèle, ce qui retient presque toutes les paires de points d'accroche et fait exploser la mémoire. Ces trois modèles ont été mesurés avec un rayon borné pour chaque paire, qui donne les mêmes liaisons : mêmes nombres de pièces volantes et de collisions sur la tortue d'Astra, la tortue d'Opus et le Kangoo d'Opus, avec 170 Mo au lieu de plusieurs Go. Le code du dépôt n'est pas modifié ; la correction reste à faire.
 - **Essais abandonnés** : un chien-ballon (`model-043`), arrêté avant tout résultat ; la voiture hamburger (`model-011`), écartée avant lancement parce qu'elle reproduit des personnages protégés.
 
 ## Reproduire
