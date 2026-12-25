@@ -100,14 +100,33 @@ Astra en haut, Opus en bas. Les modèles ne sont pas orientés pareil : une mêm
 - **Pas de vainqueur global** : deux sujets chacun à l'œil.
 - **Astra est plus rapide** (17 à 18 min par essai terminé, 24 à 57 min pour Opus) et pose plus de pièces sur les quatre sujets.
 - **Opus écrit 3 à 5 fois plus** de jetons de sortie, sur les trois sujets où les deux sont mesurés.
-- **Les deux contrôleurs se contredisent** : les 8 modèles passent `verify.py`, `buildcheck` les refuse tous. Aux Kangoo, 937 pièces sur 938 (Astra) et 782 sur 783 (Opus) « volent » : le contrôleur ne relie pas la carrosserie au sol, sans doute parce qu'il ne connaît pas les roues (même cas que dans la note [31](#/note/31-atelier-ou-brickagent)), mais je ne l'ai pas vérifié. Aux maisons : 33 pièces sur 2415 (Opus) et 474 sur 3800 (Astra), sans collision ; je n'ai pas regardé lesquelles.
+- **Les deux contrôleurs se contredisent** : les 8 modèles passent `verify.py` (un seul bloc relié, stable sous gravité), `buildcheck` les refuse tous. Le diagnostic ci-dessous montre que son verdict est en partie faux.
+
+## Diagnostic de buildcheck
+
+Pourquoi `buildcheck` refuse-t-il des modèles que le contrôle officiel de BrickBench accepte ? Pour chaque modèle : quelle pièce il prend pour sol, et combien de pièces restent hors du plus grand bloc relié selon son propre graphe de liaisons.
+
+| Modèle | Sol choisi par buildcheck | Plus grand bloc | Hors du plus grand bloc | Volantes selon buildcheck |
+|---|---|---|---|---|
+| Tortue, Astra | plaque 6×6 à coin rond | 183 / 400 | 217 | 217 |
+| Tortue, Opus | plaque 6×6 à coin rond | 46 / 304 | 258 | 282 |
+| Maison, Astra | plaque 16×16 | 3326 / 3800 | 474 | 474 |
+| Maison, Opus | plaque 16×16 | 2382 / 2415 | 33 | 33 |
+| **Kangoo, Astra** | **pneu** | 857 / 938 | 81 | **937** |
+| **Kangoo, Opus** | **pneu** | 760 / 783 | 23 | **782** |
+| Dragon, Astra | plaque 6×12 | 1844 / 3482 | 1638 | 1638 |
+| Dragon, Opus | plaque 4×12 | 1343 / 2793 | 1450 | 1450 |
+
+- **Prouvé : le choix du sol.** `buildcheck` prend la pièce la plus basse et la plus large. Sur un Kangoo, c'est un pneu, relié à rien dans son modèle : les 937 et 782 autres pièces, pourtant reliées en un bloc de 857 et 760, sont comptées comme volantes. Avec le plus grand bloc comme référence, il resterait 81 et 23 pièces hors bloc. C'est un défaut du contrôleur, pas des modèles.
+- **Probable, non testé liaison par liaison : des types de liaison absents.** Chez Astra, la maison se coupe en quatre blocs de 161, 161, 75 et 75 pièces, qui sont les pans de toit ; 52 charnières (`3938`, `3937`) figurent parmi les pièces volantes. Chez Opus, les 33 pièces isolées sont des volets, des vitres et une porte posés dans leurs cadres. Les tortues et les dragons se coupent aux articulations. Les charnières, les rotules et les vitres dans un cadre semblent ne pas être reconnues comme des liaisons.
+- **Ce que ça ne dit pas** : que les 8 modèles sont montables. Le contrôle officiel les accepte, `buildcheck` les refuse, et aucun des deux n'est une vérité (voir la note [31](#/note/31-atelier-ou-brickagent)).
 
 ## Ce qui ne marche pas
 
 - **Juge non neutre** : les avis sont ceux d'un modèle Claude, qui compare un autre Claude à un concurrent. Ni vote à l'aveugle, ni juge Gemma.
 - **Un essai par case** : l'écart entre deux essais d'un même modèle n'est pas connu.
 - **Pas de mesure de volume** : aucun sujet n'a de vraie LEGO de référence. La mesure principale du dépôt manque donc.
-- **Réussite au sens du dépôt** : un modèle qui échoue à `buildcheck` n'est pas présenté comme réussi. Nous n'avons pas vérifié si ses pièces « volantes » sont de fausses alertes (connecteurs qu'il ne connaît pas).
+- **Réussite au sens du dépôt** : `buildcheck` refuse les 8 modèles, donc aucun n'est présenté comme réussi. Son verdict étant en partie faux (voir le diagnostic), cela ne dit pas que les modèles sont montables ; aucun n'a été monté.
 - **Aucun montage réel**, ni vérification de la disponibilité ou du prix des pièces.
 - **`buildcheck` mesuré avec une recherche de voisins corrigée** : sur les deux maisons et le Kangoo d'Astra, la version du dépôt est tuée par le système (code 137). Son rayon de recherche vaut deux fois la plus longue pièce du modèle, ce qui retient presque toutes les paires de points d'accroche et fait exploser la mémoire. Ces trois modèles ont été mesurés avec un rayon borné pour chaque paire, qui donne les mêmes liaisons : mêmes nombres de pièces volantes et de collisions sur la tortue d'Astra, la tortue d'Opus et le Kangoo d'Opus, avec 170 Mo au lieu de plusieurs Go. Le code du dépôt n'est pas modifié ; la correction reste à faire.
 - **Essais abandonnés** : un chien-ballon (`model-043`), arrêté avant tout résultat ; la voiture hamburger (`model-011`), écartée avant lancement parce qu'elle reproduit des personnages protégés.
@@ -129,4 +148,4 @@ Pièces LDraw (CC BY 4.0), points d'accroche LDCad Shadow Library (CC BY-SA 4.0)
 
 ## Prochaine étape
 
-Départager par un vote à l'aveugle ou par le juge Gemma, puis vérifier à la main les refus de `buildcheck`.
+Départager par un vote à l'aveugle ou par le juge Gemma ; corriger `buildcheck` (sol = plus grand bloc, charnières, rotules, vitres dans leur cadre) dans une pull request relue, puis le relancer sur ces 8 modèles.
