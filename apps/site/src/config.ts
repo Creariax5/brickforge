@@ -23,12 +23,13 @@ export const LIVRAISON_LIMITE = '30 avril 2027';
 
 /** Identité du vendeur, obligatoire avant d'encaisser. null = pas encore connu. */
 export const VENDEUR: Record<string, string | null> = {
-  'Nom ou société': null,
+  'Nom ou société': 'Florian DEMARTINI',
   Adresse: null,
   SIREN: null,
-  Email: null,
-  Téléphone: null,
-  'Responsable de la publication': null,
+  // Email et téléphone provisoires : à remplacer par une adresse @buildat.fr et un numéro dédié
+  Email: 'buildat.fr@gmail.com',
+  Téléphone: '06 50 16 63 16',
+  'Responsable de la publication': 'Florian DEMARTINI',
 };
 
 /** Prénoms et rôles, avec l'accord de chacun. */
