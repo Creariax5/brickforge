@@ -24,7 +24,8 @@ export const LIVRAISON_LIMITE = '30 avril 2027';
 /** Identité du vendeur, obligatoire avant d'encaisser. null = pas encore connu. */
 export const VENDEUR: Record<string, string | null> = {
   'Nom ou société': 'Florian DEMARTINI',
-  Adresse: null,
+  // Adresse provisoire
+  Adresse: '469 chemin du Collet de la Desse, 06510 Carros, France',
   SIREN: null,
   // Email et téléphone provisoires : à remplacer par une adresse @buildat.fr et un numéro dédié
   Email: 'buildat.fr@gmail.com',
