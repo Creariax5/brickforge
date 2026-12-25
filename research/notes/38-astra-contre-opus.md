@@ -1,0 +1,132 @@
+---
+title: "GPT-6.3 Astra contre Claude Opus 5.6 : quatre constructions dans BrickAgent"
+date: 2026-12-25
+authors: Florian DEMARTINI, Claude (Anthropic), GPT-6.3 Astra (OpenAI)
+status: terminé
+summary: "Même consigne et même environnement pour quatre sujets : Astra est plus rapide et plus détaillé sur la maison et le dragon, Opus paraît plus juste sur la tortue et le Kangoo ; un essai par modèle, jugé à l'œil par un modèle Claude."
+cover: /research/assets/38-cover.jpg
+tags: BrickAgent, BrickBench, agents, Codex, Claude, benchmark
+metrics: Sujets=4 ; Essais=8 ; Valides verify.py=8/8 ; Validés buildcheck=0 sur 5 mesurés
+---
+
+## Objectif
+
+Comparer **GPT-6.3 Astra** et **Claude Opus 5.6** sur les mêmes constructions, dans le même environnement.
+Suite des notes [32](#/note/32-claude-ou-gpt), [33](#/note/33-battre-astra), et de la tortue de Claude Sonnet 5.6 conçue avec l'Atelier (note locale « 37-tortue-benchmark-sonnet », pas encore publiée).
+
+## Méthode
+
+- **Environnement** : BrickAgent (`moteur/brickagent`) dans un conteneur Docker par essai, dossier de travail vide, sans accès au dépôt.
+- **Consigne** : celle de BrickBench (`scripts/prompt.md`), sans modification ni outil Brick Forge. Seul le sujet change. Les sujets ont été écrits pour l'occasion, ils ne viennent pas des 300 tâches de BrickBench.
+- **Agents** : Astra par Codex 0.180.0 (`gpt-6.3-astra`, effort `high`) ; Opus par Claude Code 2.1.358 (`claude-opus-5-6`, effort `high`). Recherche web désactivée ; le conteneur garde le réseau.
+- **Sans image de référence** : tout est construit de mémoire.
+- **Contrôles** : `scripts/verify.py` de BrickBench (collisions, stabilité, nombre de pièces) et notre `buildcheck`.
+- **Images** : BrickNet-Render (Blender Cycles). Tortues en 64 échantillons, les autres en 32.
+- **Un seul essai** par modèle et par sujet.
+
+### Sujets
+
+| Sujet | Pièces autorisées | Consigne |
+|---|---|---|
+| Tortue | 400 au plus | « The best possible LEGO sea turtle. » |
+| Maison | 400 à 4000 | « A richly detailed Provençal country house (mas) with warm ochre stone walls, a low terracotta tile roof, pale blue wooden shutters, an arched front door, a shaded pergola with climbing vines, a lavender field, an olive tree, a tall cypress, a stone well, terracotta flower pots and a small outdoor table with chairs. » |
+| Kangoo | 400 à 4000 | « A bright blue Renault Kangoo compact van, instantly recognisable: short sloping bonnet, tall roof, large windscreen, sliding side doors, rear doors, headlights, grille with a diamond badge, side mirrors, four wheels with hubcaps, and a detailed interior with seats and a steering wheel. » |
+| Dragon | 400 à 4000 | « A majestic original dragon coiled around a ruined stone tower: long sinuous body with scales, spread wings, horned head with open jaws, clawed feet gripping the stones, a long curling tail, and a rocky base with fallen masonry, vegetation and a small treasure hoard. » |
+
+## Résultats
+
+| Sujet | Modèle | Pièces | Temps | verify.py | buildcheck (volantes / collisions) |
+|---|---|---|---|---|---|
+| Tortue | Astra | 400 | 18 min | valide | échec (217 / 2) |
+| Tortue | Opus | 304 | 38 min | valide | échec (282 / 1) |
+| Maison | Astra | 3800 | 17 min | valide | non mesuré (processus tué) |
+| Maison | Opus | 2415 | 24 min | valide | non mesuré (processus tué) |
+| Kangoo | Astra | 938 | 17 min | valide | non mesuré (processus tué) |
+| Kangoo | Opus | 783 | 28 min | valide | échec (782 / 0) |
+| Dragon | Astra | 3482 | 25 min, coupé* | valide | échec (1638 / 0) |
+| Dragon | Opus | 2793 | 57 min | valide | échec (1450 / 0) |
+
+\* Limite d'utilisation de l'abonnement ChatGPT atteinte : le modèle montré est le dernier enregistré.
+
+### Consommation
+
+| Sujet | Astra : jetons de sortie | Opus : jetons de sortie | Opus : coût équivalent API |
+|---|---|---|---|
+| Tortue | 28 229 | 123 106 | 7,76 $ |
+| Maison | 26 825 | 93 000 | 4,81 $ |
+| Kangoo | 28 601 | 129 516 | 6,44 $ |
+| Dragon | non relevé (coupure) | 191 249 | 11,36 $ |
+
+Astra a lu 11 à 13 millions de jetons d'entrée par essai terminé, à environ 99 % en cache. Les deux ont tourné sur abonnement : le coût d'Opus est l'estimation affichée par Claude Code, Codex n'en donne pas.
+
+## Les constructions
+
+Astra en haut, Opus en bas. Les modèles ne sont pas orientés pareil : une même colonne ne montre pas toujours le même côté.
+
+### Tortue
+
+![Tortues](/research/assets/38-tortues.jpg)
+
+- **Astra** : tête expressive, couleurs vives ; la carapace ressemble à un couvercle posé sur un plateau et le cou est très fin.
+- **Opus** : vraies écailles en dôme, nage mieux rendue ; tête petite et terne, vides entre les écailles.
+- **Avis** : Opus.
+
+### Maison provençale
+
+![Maisons](/research/assets/38-maison.jpg)
+
+- **Astra** : volets à lamelles, porte en bois et lanternes, table dressée, jardin plein.
+- **Opus** : façade propre, porte bleue cintrée, un chat ; jardin assez vide.
+- **Avis** : Astra, nettement.
+
+### Renault Kangoo
+
+![Kangoo](/research/assets/38-kangoo.jpg)
+
+- **Astra** : face avant détaillée (losange, calandre, plaque) ; phares ronds qui font ancien.
+- **Opus** : silhouette plus juste, porte coulissante ouverte, portes arrière, jantes.
+- **Avis** : Opus, sur la ressemblance.
+
+### Dragon
+
+![Dragons](/research/assets/38-dragon.jpg)
+
+- **Astra** : grandes ailes à membrane, tour habillée, trésor ; silhouette forte.
+- **Opus** : corps à écailles et gueule ouverte réussis ; ailes en éventail maigres et mal rattachées.
+- **Avis** : Astra, malgré la coupure.
+
+## Ce qu'on apprend
+
+- **Pas de vainqueur global** : deux sujets chacun à l'œil.
+- **Astra est plus rapide** (17 à 18 min par essai terminé, 24 à 57 min pour Opus) et pose plus de pièces sur les quatre sujets.
+- **Opus écrit 3 à 5 fois plus** de jetons de sortie, sur les trois sujets où les deux sont mesurés.
+- **Les deux contrôleurs se contredisent** : les 8 modèles passent `verify.py`, `buildcheck` refuse les 5 qu'il a pu juger. Pour le Kangoo d'Opus, 782 pièces sur 783 « volent », ce qui évoque un défaut du contrôleur (roues) plutôt que du modèle, sans que ce soit vérifié. Déjà vu dans la note [31](#/note/31-atelier-ou-brickagent).
+
+## Ce qui ne marche pas
+
+- **Juge non neutre** : les avis sont ceux d'un modèle Claude, qui compare un autre Claude à un concurrent. Ni vote à l'aveugle, ni juge Gemma.
+- **Un essai par case** : l'écart entre deux essais d'un même modèle n'est pas connu.
+- **Pas de mesure de volume** : aucun sujet n'a de vraie LEGO de référence. La mesure principale du dépôt manque donc.
+- **Réussite au sens du dépôt** : un modèle qui échoue à `buildcheck` n'est pas présenté comme réussi. Nous n'avons pas vérifié si ses pièces « volantes » sont de fausses alertes (connecteurs qu'il ne connaît pas).
+- **Aucun montage réel**, ni vérification de la disponibilité ou du prix des pièces.
+- **`buildcheck` incomplet** : arrêté par le système (code 137, sans doute faute de mémoire sur ce serveur de 7 Go) sur les deux maisons et le Kangoo d'Astra.
+- **Essais abandonnés** : un chien-ballon (`model-043`), arrêté avant tout résultat ; la voiture hamburger (`model-011`), écartée avant lancement parce qu'elle reproduit des personnages protégés.
+
+## Reproduire
+
+Conteneurs : `docker build -t brickagent moteur/brickagent`, puis ajout de `@openai/codex` ou `@anthropic-ai/claude-code` avec npm. La consigne vient de `scripts/prompt.py "<sujet>" --split model` (tortue) ou `--split set` (autres).
+
+```bash
+codex exec -m gpt-6.3-astra -c model_reasoning_effort=high -c web_search=disabled \
+  --dangerously-bypass-approvals-and-sandbox "$(cat prompt.txt)"      # dans le conteneur
+
+claude -p --model claude-opus-5-6 --effort high --dangerously-skip-permissions \
+  --strict-mcp-config --disallowedTools "WebSearch,WebFetch" < prompt.txt   # dans le conteneur
+```
+
+Modèles, journaux et rendus complets : `data/comparaison/` sur le serveur, hors dépôt, avec les scripts `lancer.sh` et `enchainer.sh`.
+Pièces LDraw (CC BY 4.0), points d'accroche LDCad Shadow Library (CC BY-SA 4.0).
+
+## Prochaine étape
+
+Départager par un vote à l'aveugle ou par le juge Gemma, puis vérifier à la main les refus de `buildcheck`.
