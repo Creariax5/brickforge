@@ -25,7 +25,7 @@ export const LIVRAISON_LIMITE = '30 avril 2027';
  * Marque LEGO : seulement ces deux phrases, dans le corps du texte, l'une près de l'autre, sans mise en avant.
  * Jamais dans un titre, une adresse, une bannière, une image ou une publicité (vérifié par scripts/verifier-marque.mjs).
  */
-export const COMPATIBILITE = () => `Pièces ${av('de marque Gobricks')}, compatibles avec les briques LEGO®.`;
+export const COMPATIBILITE = 'Pièces de marque Gobricks, compatibles avec les briques LEGO®.';
 export const INDEPENDANCE = `LEGO® est une marque du groupe LEGO, qui ne sponsorise, n’autorise ni n’approuve ce site. ${NOM} n’a aucun lien avec le groupe LEGO.`;
 
 /** Identité du vendeur, obligatoire avant d'encaisser. null = pas encore connu. */

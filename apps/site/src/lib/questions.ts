@@ -4,7 +4,7 @@ import { av, COMPATIBILITE, INDEPENDANCE, JOURS_PHOTO, PREMIERES_LIVRAISONS } fr
 export type Question = { q: string; r: string };
 
 const Q = {
-  briques: { q: 'Quelles briques utilisez-vous ?', r: `Des briques neuves. ${COMPATIBILITE()} ${INDEPENDANCE}` },
+  briques: { q: 'Quelles briques utilisez-vous ?', r: `Des briques neuves. ${COMPATIBILITE} ${INDEPENDANCE}` },
   ressemblant: { q: 'Est-ce que ce sera vraiment ressemblant ?', r: 'Pour un animal, on travaille les taches, les oreilles et la posture. Pour une voiture, la ligne et la couleur. Pour une maison, la façade, le toit et les ouvertures. Des briques ne rendent pas chaque détail, c’est pourquoi tu vois et valides le modèle en 3D avant de payer le reste.' },
   ressemblantAnimal: { q: 'Est-ce que ça ressemblera vraiment à mon animal ?', r: 'On travaille surtout ce qui le rend unique : ses taches, ses oreilles et sa posture. Des briques ne rendent pas chaque poil, c’est pourquoi tu vois et valides le modèle en 3D avant de payer le reste.' },
   quand: { q: 'Quand vais-je le recevoir ?', r: `Les premières livraisons sont prévues en ${av(PREMIERES_LIVRAISONS)}. Ensuite, compte 3 à 4 semaines après ta validation et le paiement du reste. En cas de retard, on te prévient et tu peux demander un remboursement.` },

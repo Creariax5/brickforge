@@ -24,7 +24,7 @@ import Av from './Av.astro';
   </div>
   <p class="apres-tailles">Plus un modèle a de pièces, plus il peut être détaillé. Tu hésites ? Tu pourras changer de taille avant de valider ton modèle 3D.</p>
   <p class="bd-petit" style="margin-top:8px">Sur chaque carte, une brique dessinée représente environ 100 pièces. Livraison en France <Av>incluse</Av>. Petites pièces : ne convient pas aux enfants de moins de 3 ans.</p>
-  <p class="bd-petit" style="margin-top:8px"><Fragment set:html={COMPATIBILITE()} /> {INDEPENDANCE}</p>
+  <p class="bd-petit" style="margin-top:8px">{COMPATIBILITE} {INDEPENDANCE}</p>
   <div class="deux contenu">
     <div><h3 class="bd-titre-2">Dans la boîte</h3><ul class="liste"><li><span>Toutes les briques de ton modèle, <Av>triées par sachet</Av></span></li><li><span>Une notice imprimée, étape par étape</span></li><li><span>Ta boîte</span></li><li><span>En taille L, le socle et la vitrine</span></li></ul></div>
     <div><h3 class="bd-titre-2">Ce que tu paies</h3><p>Ton modèle n’existe pas encore. Le prix couvre le dessin, la vérification de sa solidité, les briques et la notice. L’aperçu, le modèle 3D et <Av>{RETOUCHES} retouches</Av> sont compris.</p></div>
